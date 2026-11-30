@@ -9,6 +9,9 @@
 <script src="/ph-assets/hammer.min.js"></script>
 <script src="/ph-assets/chartjs-plugin-zoom.min.js"></script>
 <script src="/ph-assets/chartjs-plugin-annotation.min.js"></script>
+<link rel="stylesheet" href="/ph-assets/flatpickr-dark.css">
+<script src="/ph-assets/flatpickr.min.js"></script>
+<script src="/ph-assets/flatpickr-es.js"></script>
 <style>
 :root{ --bg:#111; --panel:#1a1a1a; --panel2:#222; --borde:#333; --texto:#eee; --tenue:#999; --acento:#00bfff; --error:#ff6b6b;
   --critica:#ff6b6b; --menor:#4da3ff; --senal:#3fb8d6; --c1:#3ecf6e; --c2:#ffc107; --c3:#ff6b6b; }
@@ -70,6 +73,32 @@ td.menor{color:var(--menor);font-weight:bold}
 .pares .titulo{grid-column:1/-1;border:0;padding-top:10px;color:var(--acento);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
 @media (max-width:900px){.bloques{grid-template-columns:1fr}.lienzo{height:380px}}
 @media (max-width:520px){.pares{grid-template-columns:1fr}}
+
+/* Descarga masiva */
+#btnMasiva.activo{border-color:var(--acento);color:var(--acento)}
+#btnMasiva.listo{background:#14532d;border-color:#3ecf6e;color:#bff5cf}
+.fondo{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+.fondo.abierto{display:flex}
+.modal{background:var(--panel);border:1px solid #444;border-radius:10px;width:min(480px,100%);padding:20px;max-height:100%;overflow:auto}
+.modal h3{margin:0 0 4px}
+.modal .grilla{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.modal input:not([type=checkbox]){min-width:0;width:100%}
+.modal .doble{grid-column:span 2}
+.chk{flex-direction:row;align-items:center;gap:6px;font-size:14px;color:var(--texto)}
+.chk input{min-width:0;width:auto;margin:0}
+.clases{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:6px}
+.clases .c1{color:var(--c1)}.clases .c2{color:var(--c2)}.clases .c3{color:var(--c3)}
+.conteo{background:var(--panel2);border-radius:6px;padding:10px;font-size:14px;margin-bottom:12px;min-height:38px}
+.conteo.mal{color:var(--error)}
+.progreso{display:none;margin:12px 0}
+.progreso .pista{height:22px;background:#2a2a2a;border-radius:11px;overflow:hidden}
+.progreso .relleno{height:100%;width:0;background:linear-gradient(90deg,#0088cc,var(--acento));transition:width .4s;
+  display:flex;align-items:center;justify-content:flex-end;padding-right:8px;font-size:12px;font-weight:bold;color:#001018;min-width:34px}
+.progreso p{margin:6px 0 0;font-size:13px;color:var(--tenue);line-height:1.4}
+.acciones{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+#mCancelar{border-color:#7a2e2e;color:#ff9b9b}
+.ultimo{display:none;margin-top:12px;padding:10px;border-radius:6px;background:#14321f;border:1px solid #2b6b3f;font-size:13px;line-height:1.4}
+.ultimo a{color:#7ee2a0;font-weight:bold;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -77,6 +106,7 @@ td.menor{color:var(--menor);font-weight:bold}
 <header>
   <a href="/">&larr; Menú</a>
   <h1>Visor de Flujo Disperso</h1>
+  <button id="btnMasiva">📦 Descarga masiva</button>
 </header>
 
 <div class="filtros">
@@ -123,6 +153,39 @@ td.menor{color:var(--menor);font-weight:bold}
   </div>
 </div>
 
+<!-- Modal de descarga masiva -->
+<div class="fondo" id="fondo">
+  <div class="modal">
+    <h3>Descarga masiva de PDFs</h3>
+    <div class="ayuda">Completá al menos un filtro. Se genera un ZIP con un PDF por reporte: si un caño se pasó más de una vez, un PDF por cada pasada.</div>
+    <div class="ultimo" id="mUltimo"></div>
+    <div class="grilla">
+      <label class="doble">OP <input id="mOp" list="listaOps" autocomplete="off"></label>
+      <label>Fecha desde <input id="mDesde"></label>
+      <label>Fecha hasta <input id="mHasta"></label>
+      <div class="doble">
+        <span class="ayuda">Clase (sin marcar, entran todas)</span>
+        <div class="clases">
+          <label class="chk c1"><input type="checkbox" id="mClase1" value="1"> C1 · Sin fallas</label>
+          <label class="chk c2"><input type="checkbox" id="mClase2" value="2"> C2 · Solo menores</label>
+          <label class="chk c3"><input type="checkbox" id="mClase3" value="3"> C3 · Con críticas</label>
+        </div>
+      </div>
+      <label class="chk doble"><input type="checkbox" id="mCalibracion"> Incluir los caños de calibración</label>
+    </div>
+    <div class="conteo" id="mConteo"></div>
+    <div class="progreso" id="mProgreso">
+      <div class="pista"><div class="relleno" id="mRelleno">0%</div></div>
+      <p id="mDetalle"></p>
+    </div>
+    <div class="acciones">
+      <button id="mCerrar">Cerrar</button>
+      <button id="mCancelar" style="display:none">Cancelar generación</button>
+      <button class="primario" id="mGenerar" disabled>GENERAR PDFs</button>
+    </div>
+  </div>
+</div>
+
 <script>
 Chart.register(window.ChartZoom, window['chartjs-plugin-annotation']);
 Chart.defaults.font.family = 'Arial, Helvetica, sans-serif';
@@ -137,11 +200,15 @@ const CLASES = { 1: ['C1', 'Sin fallas', '#3ecf6e'], 2: ['C2', 'Solo fallas meno
 
 // ---------- Utilidades ----------
 
-async function api(url) {
-  const r = await fetch(url);
+// Con "cuerpo" hace un POST con JSON. Si falla, el error lleva los datos
+// de la respuesta en err.datos.
+async function api(url, cuerpo) {
+  const r = await fetch(url, cuerpo === undefined ? undefined : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo)
+  });
   if (r.status === 401) { window.location.href = '/'; throw new Error('Sesión vencida'); }
   const datos = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(datos.error || 'Error consultando el servidor');
+  if (!r.ok) { const e = new Error(datos.error || 'Error consultando el servidor'); e.datos = datos; throw e; }
   return datos;
 }
 
@@ -495,13 +562,223 @@ function abrirPdf() {
   if (id) window.open(`/api/flujo/reportes/${id}/pdf`, '_blank');
 }
 
+// ---------- Descarga masiva ----------
+//
+// El servidor permite UN lote a la vez para todos. La pantalla consulta su
+// estado (/api/flujo/lote) al abrir y cada 1,5 s mientras se genera, así que
+// si se recarga la página o lo pidió otra persona, se ve igual.
+
+const masiva = { lote: { estado: 'libre' }, total: 0, maximo: 3000, timerConteo: null, timerEstado: null, esAdmin: false, formulario: false };
+
+const camposLote = ['mOp', 'mDesde', 'mHasta', 'mClase1', 'mClase2', 'mClase3', 'mCalibracion'];
+
+// Selector de fecha propio (dd/mm/aaaa, en español): el <input type="date">
+// nativo muestra el formato del navegador (en Edge en inglés, mes/día). El
+// valor interno sigue siendo 'YYYY-MM-DD', que es lo que se manda.
+const fechasLote = {};
+['mDesde', 'mHasta'].forEach(id => {
+  fechasLote[id] = flatpickr('#' + id, {
+    locale: flatpickr.l10ns.es,
+    dateFormat: 'Y-m-d',
+    altInput: true,
+    altFormat: 'd/m/Y',
+    allowInput: true,
+    onChange: () => contarDespues()
+  });
+});
+
+function filtrosLote() {
+  return {
+    op: $('mOp').value.trim(), desde: $('mDesde').value, hasta: $('mHasta').value,
+    clases: [1, 2, 3].filter(c => $('mClase' + c).checked),
+    calibracion: $('mCalibracion').checked
+  };
+}
+
+// Las tres clases marcadas es lo mismo que ninguna: no filtra.
+const hayFiltro = f => !!(f.op || f.desde || f.hasta || (f.clases.length > 0 && f.clases.length < 3));
+
+// El filtro de OP y el usuario los escribió otra persona: se escapan antes de mostrarlos.
+const esc = t => String(t === null || t === undefined ? '' : t)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const horaDe = ms => {
+  const d = new Date(ms);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+};
+
+const pdfs = n => `${n} PDF${n === 1 ? '' : 's'}`;
+
+function tiempoTexto(seg) {
+  if (seg === null || seg === undefined) return 'calculando…';
+  if (seg < 60) return `~${seg} s`;
+  return `~${Math.round(seg / 60)} min`;
+}
+
+function contarDespues() {
+  clearTimeout(masiva.timerConteo);
+  masiva.total = 0;
+  pintarLote();
+  masiva.timerConteo = setTimeout(contar, 400);
+}
+
+async function contar() {
+  const c = $('mConteo');
+  const f = filtrosLote();
+  if (!hayFiltro(f)) {
+    c.className = 'conteo'; c.textContent = 'Completá al menos un filtro.'; return;
+  }
+  c.className = 'conteo'; c.textContent = 'Contando reportes…';
+  try {
+    const r = await api('/api/flujo/lote/contar', f);
+    masiva.total = r.total; masiva.maximo = r.maximo;
+    if (!r.total) { c.className = 'conteo mal'; c.textContent = 'No hay reportes con esos filtros.'; }
+    else if (r.total > r.maximo) { c.className = 'conteo mal'; c.textContent = `Son ${r.total} reportes: el máximo por descarga es ${r.maximo}. Achicá los filtros.`; }
+    else { c.className = 'conteo'; c.innerHTML = `Se van a generar <b>${r.total} PDF${r.total === 1 ? '' : 's'}</b>.`; }
+  } catch (err) {
+    masiva.total = 0; c.className = 'conteo mal'; c.textContent = err.message;
+  }
+  pintarLote();
+}
+
+// Dibuja botón del encabezado + modal según el estado del lote en el servidor.
+function pintarLote() {
+  const l = masiva.lote;
+  const generando = l.estado === 'generando';
+  const terminado = ['listo', 'error', 'cancelado'].includes(l.estado);
+  const verResultado = generando || (terminado && !masiva.formulario);
+
+  // Encabezado
+  const b = $('btnMasiva');
+  b.className = generando ? 'activo' : (l.estado === 'listo' ? 'listo' : '');
+  b.textContent = generando ? `📦 Generando… ${l.porcentaje}%` : (l.estado === 'listo' ? '📦 ZIP listo' : '📦 Descarga masiva');
+
+  // Formulario
+  camposLote.forEach(id => $(id).disabled = verResultado);
+  Object.values(fechasLote).forEach(fp => { fp.altInput.disabled = verResultado; });
+  $('mConteo').style.display = verResultado ? 'none' : 'block';
+
+  // Progreso / resultado
+  $('mProgreso').style.display = verResultado ? 'block' : 'none';
+  if (verResultado) {
+    const pct = l.estado === 'listo' ? 100 : l.porcentaje;
+    $('mRelleno').style.width = pct + '%';
+    $('mRelleno').textContent = pct + '%';
+    const quien = l.esMio ? 'vos' : esc(l.usuario);
+    let texto;
+    if (generando) {
+      texto = `⏳ <b>Generando ${l.hecho} de ${l.total} PDFs</b> · faltan ${tiempoTexto(l.segundosRestantes)}<br>` +
+              `${esc(l.filtros)} · pedido por ${quien} a las ${horaDe(l.inicio)}<br>` +
+              `Podés cerrar esta ventana y seguir usando el visor: se sigue generando.`;
+    } else if (l.estado === 'listo') {
+      const mb = (l.bytes / 1048576).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      texto = `✅ <b>ZIP listo: ${pdfs(l.total - l.errores)}</b> (${mb} MB)<br>` +
+              `${esc(l.filtros)} · pedido por ${quien} a las ${horaDe(l.inicio)}<br>` +
+              (l.errores ? `⚠️ ${l.errores} no se pudieron generar: el detalle está en ERRORES.txt, dentro del ZIP.<br>` : '') +
+              `Se puede descargar hasta las ${horaDe(l.venceEn)}; después se borra solo.<br>` +
+              `ℹ️ El navegador puede avisar "descarga no segura" porque el sitio es http. Es normal: elegí <b>Conservar</b>.`;
+    } else if (l.estado === 'cancelado') {
+      texto = `Generación cancelada (se habían hecho ${l.hecho} de ${l.total}).`;
+    } else {
+      texto = `❌ ${esc(l.error || 'Falló la generación')}`;
+    }
+    $('mDetalle').innerHTML = texto;
+  }
+
+  // Botones
+  const g = $('mGenerar');
+  if (generando) {
+    g.disabled = true; g.textContent = 'Generando…';
+  } else if (l.estado === 'listo' && !masiva.formulario) {
+    g.disabled = false; g.textContent = '⬇ Descargar ZIP';
+  } else {
+    g.textContent = 'GENERAR PDFs';
+    g.disabled = !(masiva.total > 0 && masiva.total <= masiva.maximo) || g.dataset.enviando === '1';
+  }
+  $('mCancelar').style.display = generando && (l.esMio || masiva.esAdmin) ? '' : 'none';
+
+  // Con el formulario a la vista, un ZIP ya terminado se ofrece arriba
+  // para que no se pierda de vista.
+  const u = $('mUltimo');
+  if (l.estado === 'listo' && masiva.formulario) {
+    u.innerHTML = `📦 Último ZIP listo: ${esc(l.filtros)} (${pdfs(l.total - l.errores)}, pedido por ${l.esMio ? 'vos' : esc(l.usuario)}) — ` +
+                  `<a href="/api/flujo/lote/zip">⬇ Descargar</a>`;
+    u.style.display = 'block';
+  } else {
+    u.style.display = 'none';
+  }
+}
+
+async function actualizarLote() {
+  try {
+    masiva.lote = await api('/api/flujo/lote');
+  } catch (err) {
+    return;   // un fallo de red puntual: se reintenta en el próximo ciclo
+  }
+  pintarLote();
+  clearTimeout(masiva.timerEstado);
+  if (masiva.lote.estado === 'generando') masiva.timerEstado = setTimeout(actualizarLote, 1500);
+}
+
+async function generarLote() {
+  const g = $('mGenerar');
+  if (masiva.lote.estado === 'listo' && !masiva.formulario) {
+    window.location.href = '/api/flujo/lote/zip';
+    return;
+  }
+  // Se bloquea en el mismo clic, antes de hablar con el servidor: un doble
+  // clic no puede mandar dos pedidos.
+  if (g.disabled) return;
+  g.disabled = true; g.dataset.enviando = '1'; g.textContent = 'Iniciando…';
+  try {
+    masiva.lote = await api('/api/flujo/lote', filtrosLote());
+    masiva.formulario = false;
+  } catch (err) {
+    if (err.datos && err.datos.lote) { masiva.lote = err.datos.lote; masiva.formulario = false; }
+    else { $('mConteo').className = 'conteo mal'; $('mConteo').textContent = err.message; }
+  } finally {
+    g.dataset.enviando = '';
+  }
+  pintarLote();
+  if (masiva.lote.estado === 'generando') actualizarLote();
+}
+
+async function cancelarLote() {
+  if (!confirm('¿Cancelar la generación? Lo generado hasta ahora se descarta.')) return;
+  try { masiva.lote = await api('/api/flujo/lote/cancelar', {}); } catch (err) { alert(err.message); }
+  actualizarLote();
+}
+
+// Al abrir, el formulario arranca limpio (con la OP de la pantalla). Si hay
+// un lote generándose, pintarLote() igual lo bloquea y muestra el progreso.
+function abrirMasiva() {
+  masiva.formulario = true;
+  masiva.total = 0;
+  camposLote.forEach(id => { const c = $(id); if (c.type === 'checkbox') c.checked = false; else c.value = ''; });
+  Object.values(fechasLote).forEach(fp => fp.clear(false));
+  $('mOp').value = $('op').value.trim();
+  $('fondo').classList.add('abierto');
+  actualizarLote();
+  contar();
+}
+
+$('btnMasiva').addEventListener('click', abrirMasiva);
+$('mCerrar').addEventListener('click', () => $('fondo').classList.remove('abierto'));
+$('fondo').addEventListener('click', e => { if (e.target === $('fondo')) $('fondo').classList.remove('abierto'); });
+$('mGenerar').addEventListener('click', generarLote);
+$('mCancelar').addEventListener('click', cancelarLote);
+camposLote.forEach(id => $(id).addEventListener('input', contarDespues));
+// Las casillas avisan con "change" (en algunos navegadores "input" no llega en todas las versiones)
+['mClase1', 'mClase2', 'mClase3', 'mCalibracion'].forEach(id => $(id).addEventListener('change', contarDespues));
+
 // ---------- Eventos ----------
 
 const conAviso = fn => async (...args) => { try { await fn(...args); } catch (err) { mostrarError(err); } };
 
 $('op').addEventListener('change', conAviso(() => cargarCanos()));
 $('op').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
-['input', 'focus'].forEach(ev => $('op').addEventListener(ev, e => sugerirOps(e.target.value)));
+// Los dos campos de OP comparten la lista: se arma con lo escrito en el que se está usando.
+['op', 'mOp'].forEach(id => ['input', 'focus'].forEach(ev => $(id).addEventListener(ev, e => sugerirOps(e.target.value))));
 $('cano').addEventListener('change', conAviso(() => cargarReportes()));
 $('reporte').addEventListener('change', conAviso(mostrar));
 $('btnReset').addEventListener('click', () => chart && chart.resetZoom());
@@ -510,6 +787,8 @@ $('btnPdf').addEventListener('click', abrirPdf);
 // Arranque: respeta ?op=&cano=&reporte= para poder compartir un link.
 conAviso(async () => {
   const inicial = Object.fromEntries(new URLSearchParams(location.search));
+  api('/api/me').then(yo => { masiva.esAdmin = !!yo.esAdmin; pintarLote(); }).catch(() => {});
+  actualizarLote();
   await cargarOps();
   if (inicial.op) {
     $('op').value = inicial.op;

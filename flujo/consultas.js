@@ -185,4 +185,50 @@ async function obtenerReporte(id) {
     };
 }
 
-module.exports = { TABLA, listarOps, listarCanos, listarReportes, obtenerReporte };
+// Ids de los reportes que entran en una descarga masiva, del más viejo al más
+// nuevo. Todos los filtros son opcionales (rutas.js exige al menos uno):
+//   op, desde, hasta (YYYY-MM-DD, inclusive), clases ([1, 2, 3], vacío = todas)
+// Los reportes de calibración solo entran si se pide (calibracion: true).
+// Un caño pasado más de una vez aporta un reporte por pasada.
+async function listarIdsLote(filtros) {
+
+    const pool = await obtenerPool();
+    const req = pool.request();
+    const condiciones = [];
+
+    if (filtros.op) {
+        condiciones.push('OrdenProduccion = @op');
+        req.input('op', ...textoOp(filtros.op));
+    }
+
+    if (filtros.desde) {
+        condiciones.push('FechaHora >= CAST(@desde AS date)');
+        req.input('desde', sql.VarChar(10), filtros.desde);
+    }
+
+    if (filtros.hasta) {
+        condiciones.push('FechaHora < DATEADD(day, 1, CAST(@hasta AS date))');
+        req.input('hasta', sql.VarChar(10), filtros.hasta);
+    }
+
+    if (filtros.clases && filtros.clases.length) {
+        const nombres = filtros.clases.map((clase, i) => {
+            req.input(`clase${i}`, sql.TinyInt, clase);
+            return `@clase${i}`;
+        });
+        condiciones.push(`Clase IN (${nombres.join(', ')})`);
+    }
+
+    if (!filtros.calibracion) condiciones.push('Calibracion = 0');
+
+    const r = await req.query(`
+        SELECT Id AS id
+        FROM ${TABLA}
+        WHERE ${condiciones.length ? condiciones.join(' AND ') : '1 = 1'}
+        ORDER BY FechaHora, Id`);
+
+    // Id es BIGINT: el driver lo entrega como texto.
+    return r.recordset.map(f => Number(f.id));
+}
+
+module.exports = { TABLA, listarOps, listarCanos, listarReportes, listarIdsLote, obtenerReporte };
