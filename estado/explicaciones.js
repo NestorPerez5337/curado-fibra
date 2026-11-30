@@ -526,6 +526,16 @@ const REGLAS = [
     },
 
     {
+        id: 'lote-flujo',
+        area: 'Visor de Flujo Disperso',
+        patron: /^Lote flujo/,
+        explicar: () => ({
+            queSignifica: 'Falló la generación de PDFs en lote del Visor de Flujo Disperso (o una parte de ella).',
+            queHacer: 'Volver a generar el lote. Si se repite con el mismo reporte, avisar a soporte con el mensaje completo.'
+        })
+    },
+
+    {
         id: 'estado',
         area: 'Panel de Estado',
         patron: /^Estado:/,
