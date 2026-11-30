@@ -3772,6 +3772,12 @@ app.get('/compresores/historial', requierePermisoPagina('compresores'), (req, re
 require('./ph/rutas')(app, { requierePermiso, requierePermisoPagina });
 
 // ======================================================
+// VISOR DE FLUJO DISPERSO (código en ./flujo)
+// ======================================================
+
+require('./flujo/rutas')(app, { requierePermiso, requierePermisoPagina });
+
+// ======================================================
 // CONSUMOS DE ENERGÍA (código en ./energia)
 // ======================================================
 

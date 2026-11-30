@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visor de Flujo Disperso</title>
+<!-- Las librerías del gráfico las sirve el Visor PH (mismo permiso, mismas versiones) -->
+<script src="/ph-assets/chart.min.js"></script>
+<script src="/ph-assets/hammer.min.js"></script>
+<script src="/ph-assets/chartjs-plugin-zoom.min.js"></script>
+<script src="/ph-assets/chartjs-plugin-annotation.min.js"></script>
+<style>
+:root{ --bg:#111; --panel:#1a1a1a; --panel2:#222; --borde:#333; --texto:#eee; --tenue:#999; --acento:#00bfff; --error:#ff6b6b;
+  --critica:#ff6b6b; --menor:#4da3ff; --senal:#3fb8d6; --c1:#3ecf6e; --c2:#ffc107; --c3:#ff6b6b; }
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--texto);}
+header{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--borde)}
+header a{color:var(--acento);text-decoration:none;font-weight:bold}
+header h1{font-size:20px;margin:0;flex:1}
+button{font:inherit;cursor:pointer;border-radius:6px;border:1px solid #444;background:var(--panel2);color:var(--texto);padding:8px 14px}
+button:hover{border-color:var(--acento)}
+button.primario{background:var(--acento);color:#001018;border-color:var(--acento);font-weight:bold}
+button:disabled{opacity:.55;cursor:not-allowed}
+.filtros{display:flex;flex-wrap:wrap;gap:12px;align-items:end;padding:14px 20px}
+label{display:flex;flex-direction:column;font-size:12px;color:var(--tenue);gap:4px}
+input,select{background:var(--panel2);color:var(--texto);border:1px solid #444;border-radius:6px;padding:8px;font:inherit;min-width:110px}
+select:disabled,input:disabled{opacity:.5}
+#reporte{min-width:250px}
+.espacio{flex:1}
+.aviso{margin:0 20px 10px;padding:10px 14px;border-radius:6px;background:#3a1d1d;color:var(--error);display:none}
+
+/* Resultado y valores del caño */
+.resumen{display:flex;gap:10px;padding:0 20px;align-items:stretch;flex-wrap:wrap}
+.clase{display:none;align-items:center;gap:14px;background:var(--panel);border:1px solid var(--borde);border-radius:8px;padding:8px 18px}
+.clase b{font-size:40px;line-height:1}
+.clase span{font-size:13px;font-weight:bold;max-width:120px;line-height:1.25}
+.tarjetas{flex:1;min-width:280px;display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}
+.tarjeta{background:var(--panel);border:1px solid var(--borde);border-radius:8px;padding:10px 12px}
+.tarjeta small{display:block;color:var(--tenue);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.tarjeta b{font-size:17px;white-space:nowrap}
+.tarjeta .ayuda{font-weight:normal}
+.tarjeta.critica b{color:var(--critica)}
+.tarjeta.menor b{color:var(--menor)}
+
+/* Gráfico */
+.grafico{margin:12px 20px 12px;background:var(--panel);border:1px solid var(--borde);border-radius:8px;padding:12px 16px}
+.grafico .barra{display:flex;align-items:center;gap:10px;margin-bottom:6px;flex-wrap:wrap}
+.grafico h2{font-size:16px;margin:0;flex:1;min-width:200px}
+.ayuda{font-size:12px;color:var(--tenue)}
+.lienzo{position:relative;height:calc(100vh - 380px);min-height:340px}
+.vacio{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--tenue);font-size:15px;text-align:center;padding:20px}
+.leyenda{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--tenue)}
+.leyenda i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-2px;border-radius:2px}
+
+/* Fallas y datos de la orden */
+.bloques{display:grid;grid-template-columns:minmax(300px,1.3fr) minmax(280px,1fr);gap:12px;padding:0 20px 24px}
+.bloque{background:var(--panel);border:1px solid var(--borde);border-radius:8px;padding:12px 16px}
+.bloque h3{margin:0 0 8px;font-size:13px;letter-spacing:.05em;text-transform:uppercase;color:var(--acento)}
+.bloque h3 span{color:var(--tenue);font-weight:normal;letter-spacing:0;text-transform:none;font-size:12px}
+.tabla-fallas{max-height:300px;overflow:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-size:11px;color:var(--tenue);text-transform:uppercase;letter-spacing:.04em;padding:4px 10px 6px 0;border-bottom:1px solid var(--borde);position:sticky;top:0;background:var(--panel)}
+td{padding:5px 10px 5px 0;border-bottom:1px solid #262626;font-variant-numeric:tabular-nums}
+td.critica{color:var(--critica);font-weight:bold}
+td.menor{color:var(--menor);font-weight:bold}
+.sin-fallas{color:var(--tenue);font-size:14px;padding:6px 0}
+.pares{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px}
+.pares div{display:flex;justify-content:space-between;gap:10px;font-size:13px;border-bottom:1px solid #262626;padding:4px 0}
+.pares span:first-child{color:var(--tenue)}
+.pares .titulo{grid-column:1/-1;border:0;padding-top:10px;color:var(--acento);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+@media (max-width:900px){.bloques{grid-template-columns:1fr}.lienzo{height:380px}}
+@media (max-width:520px){.pares{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<header>
+  <a href="/">&larr; Menú</a>
+  <h1>Visor de Flujo Disperso</h1>
+</header>
+
+<div class="filtros">
+  <label>OP <input id="op" list="listaOps" placeholder="Ej: 7423" autocomplete="off"></label>
+  <datalist id="listaOps"></datalist>
+  <label>Caño <select id="cano" disabled></select></label>
+  <label>Pasada <select id="reporte" disabled></select></label>
+  <span class="espacio"></span>
+  <button class="primario" id="btnPdf" disabled title="Abre el reporte en una pestaña nueva para guardarlo o imprimirlo">📄 Abrir PDF</button>
+</div>
+
+<div class="aviso" id="aviso"></div>
+
+<div class="resumen">
+  <div class="clase" id="clase"><b id="claseCodigo"></b><span id="claseTexto"></span></div>
+  <div class="tarjetas" id="tarjetas"></div>
+</div>
+
+<div class="grafico">
+  <div class="barra">
+    <h2 id="titulo">&nbsp;</h2>
+    <span class="ayuda">Arrastrá para hacer zoom · Ctrl + arrastrar para desplazar</span>
+    <button id="btnReset">↺ Vista completa</button>
+  </div>
+  <div class="lienzo">
+    <canvas id="chart"></canvas>
+    <div class="vacio" id="vacio">Elegí una OP para empezar</div>
+  </div>
+  <div class="leyenda" id="leyenda" style="display:none">
+    <span><i style="background:var(--critica)"></i>Falla crítica</span>
+    <span><i style="background:var(--menor)"></i>Falla menor</span>
+    <span><i style="background:rgba(150,160,175,.35)"></i>Zona ciega (punta y cola del caño)</span>
+  </div>
+</div>
+
+<div class="bloques" id="bloques" style="display:none">
+  <div class="bloque">
+    <h3>Fallas <span id="cuentaFallas"></span> <span>· posición desde la punta del caño</span></h3>
+    <div class="tabla-fallas" id="tablaFallas"></div>
+  </div>
+  <div class="bloque">
+    <h3>Datos de la orden y la tubería</h3>
+    <div class="pares" id="datosOrden"></div>
+  </div>
+</div>
+
+<script>
+Chart.register(window.ChartZoom, window['chartjs-plugin-annotation']);
+Chart.defaults.font.family = 'Arial, Helvetica, sans-serif';
+
+const $ = id => document.getElementById(id);
+const estado = { reportes: [], cache: {} };
+let chart = null;
+
+const MM_POR_PIE = 304.8;
+const COLOR = { critica: '#ff6b6b', menor: '#4da3ff', senal: '#3fb8d6', tenue: '#999', rejilla: 'rgba(255,255,255,.08)' };
+const CLASES = { 1: ['C1', 'Sin fallas', '#3ecf6e'], 2: ['C2', 'Solo fallas menores', '#ffc107'], 3: ['C3', 'Con fallas críticas', '#ff6b6b'] };
+
+// ---------- Utilidades ----------
+
+async function api(url) {
+  const r = await fetch(url);
+  if (r.status === 401) { window.location.href = '/'; throw new Error('Sesión vencida'); }
+  const datos = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(datos.error || 'Error consultando el servidor');
+  return datos;
+}
+
+function mostrarError(err) {
+  $('aviso').textContent = err ? err.message : '';
+  $('aviso').style.display = err ? 'block' : 'none';
+}
+
+function opcion(valor, texto) {
+  const o = document.createElement('option'); o.value = valor; o.textContent = texto; return o;
+}
+
+// Números con coma decimal, como se escriben en planta
+const num = (v, d = 2) => Number(v).toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+const diaMesHora = t => `${t.slice(8, 10)}/${t.slice(5, 7)} ${t.slice(11, 16)}`;
+const fechaLarga = t => `${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(0, 4)} ${t.slice(11, 19)}`;
+const dato = v => (v === null || v === undefined || v === '') ? '-' : v;
+
+function actualizarUrl() {
+  const p = new URLSearchParams();
+  if ($('op').value.trim()) p.set('op', $('op').value.trim());
+  if ($('cano').value) p.set('cano', $('cano').value);
+  if ($('reporte').value) p.set('reporte', $('reporte').value);
+  history.replaceState(null, '', '/visor-flujo?' + p.toString());
+}
+
+function limpiarDesde(paso) {
+  if (paso <= 1) { $('cano').innerHTML = ''; $('cano').disabled = true; }
+  if (paso <= 2) { $('reporte').innerHTML = ''; $('reporte').disabled = true; estado.reportes = []; }
+  $('btnPdf').disabled = true;
+  $('tarjetas').innerHTML = '';
+  $('clase').style.display = 'none';
+  $('titulo').innerHTML = '&nbsp;';
+  $('leyenda').style.display = 'none';
+  $('bloques').style.display = 'none';
+  if (chart) { chart.destroy(); chart = null; }
+  $('vacio').style.display = 'flex';
+}
+
+// ---------- Carga en cascada: OP → caño → pasada ----------
+
+// La lista de sugerencias muestra pocas OP: con el campo vacío, las últimas
+// (vienen de la más reciente a la más vieja); al escribir, las que contienen
+// lo escrito, entre todas.
+const MAX_SUGERENCIAS_OP = 10;
+
+async function cargarOps() {
+  estado.ops = await api('/api/flujo/ops');
+  sugerirOps('');
+}
+
+function sugerirOps(texto) {
+  const buscado = texto.trim();
+  const ops = (estado.ops || []).filter(o => o.op.includes(buscado)).slice(0, MAX_SUGERENCIAS_OP);
+  $('listaOps').innerHTML = '';
+  ops.forEach(o => $('listaOps').appendChild(opcion(o.op, `${o.canos} ${o.canos === 1 ? 'caño' : 'caños'} · último ${diaMesHora(o.ultimo)}`)));
+}
+
+async function cargarCanos(canoInicial) {
+  limpiarDesde(1);
+  const op = $('op').value.trim();
+  if (!op) { $('vacio').textContent = 'Elegí una OP para empezar'; actualizarUrl(); return; }
+
+  const canos = await api(`/api/flujo/canos?op=${encodeURIComponent(op)}`);
+  if (!canos.length) { $('vacio').textContent = `No hay reportes para la OP ${op}`; actualizarUrl(); return; }
+
+  canos.forEach(c => {
+    const clase = CLASES[c.clase] ? ` · ${CLASES[c.clase][0]}` : '';
+    const pasadas = c.pasadas > 1 ? ` (${c.pasadas} pasadas)` : '';
+    $('cano').appendChild(opcion(c.cano, `${c.cano}${clase}${pasadas}`));
+  });
+  $('cano').disabled = false;
+
+  // Por omisión, el último caño que se inspeccionó
+  const ultimo = canos.reduce((a, b) => (b.ultimo > a.ultimo ? b : a));
+  $('cano').value = canoInicial && canos.some(c => c.cano === canoInicial) ? canoInicial : ultimo.cano;
+  await cargarReportes();
+}
+
+async function cargarReportes(reporteInicial) {
+  limpiarDesde(2);
+  const op = $('op').value.trim(), cano = $('cano').value;
+  estado.reportes = await api(`/api/flujo/reportes?op=${encodeURIComponent(op)}&cano=${encodeURIComponent(cano)}`);
+
+  if (!estado.reportes.length) { $('vacio').textContent = 'Sin reportes para ese caño'; actualizarUrl(); return; }
+
+  estado.reportes.forEach((r, i) => {
+    const clase = CLASES[r.clase] ? ` · ${CLASES[r.clase][0]}` : '';
+    const extra = estado.reportes.length > 1 && i === 0 ? ' (última)' : '';
+    $('reporte').appendChild(opcion(r.id, `${diaMesHora(r.fecha)} — Pasada${extra}${clase}`));
+  });
+  $('reporte').disabled = false;
+  if (reporteInicial && estado.reportes.some(r => String(r.id) === String(reporteInicial))) $('reporte').value = reporteInicial;
+  await mostrar();
+}
+
+async function obtenerReporte(id) {
+  if (!estado.cache[id]) estado.cache[id] = await api(`/api/flujo/reportes/${id}`);
+  return estado.cache[id];
+}
+
+// ---------- Datos del caño ----------
+
+function pintarResultado(r) {
+  const [codigo, texto, color] = CLASES[r.clase] || ['C?', '', '#eee'];
+  $('claseCodigo').textContent = codigo;
+  $('claseTexto').textContent = texto;
+  $('clase').style.color = color;
+  $('clase').style.borderColor = color;
+  $('clase').style.display = 'flex';
+
+  const largo = r.largoMm ? [`${num(r.largoMm / 1000)} m`, `${num(r.largoMm / MM_POR_PIE)} pies`] : '-';
+  const t = [
+    ['OP', r.op],
+    [r.calibracion ? 'Caño (calibración)' : 'Caño', r.cano],
+    ['Fecha', fechaLarga(r.fecha)],
+    ['Largo', largo],
+    ['Fallas críticas', String(r.criticas), r.criticas > 0 ? 'critica' : ''],
+    ['Fallas menores', String(r.menores), r.menores > 0 ? 'menor' : ''],
+    ['Señal máxima', r.amplitudMaxima === null ? '-' : num(r.amplitudMaxima, 1)],
+    ['Umbrales', [`crítico ${num(r.umbralCritico, 1)}`, `menor ${num(r.umbralMenor, 1)}`]],
+    ['Zonas ciegas', [`${num(r.mascaraEntradaMm / 1000)} m al entrar`, `${num(r.mascaraSalidaMm / 1000)} m al salir`]]
+  ];
+  $('tarjetas').innerHTML = '';
+  t.forEach(([k, v, tipo]) => {
+    const d = document.createElement('div'); d.className = 'tarjeta' + (tipo ? ' ' + tipo : '');
+    const s = document.createElement('small'); s.textContent = k;
+    const b = document.createElement('b');
+    if (Array.isArray(v)) {
+      b.textContent = v[0] + ' ';
+      const a = document.createElement('span'); a.className = 'ayuda'; a.textContent = v[1]; b.appendChild(a);
+    } else b.textContent = v;
+    d.append(s, b); $('tarjetas').appendChild(d);
+  });
+}
+
+function pintarFallas(r) {
+  $('cuentaFallas').textContent = `(${r.fallas.length})`;
+  const caja = $('tablaFallas');
+  caja.innerHTML = '';
+  if (!r.fallas.length) {
+    const p = document.createElement('div'); p.className = 'sin-fallas';
+    p.textContent = 'No se detectaron fallas fuera de las zonas ciegas.';
+    caja.appendChild(p);
+    return;
+  }
+  const tabla = document.createElement('table');
+  const cab = tabla.createTHead().insertRow();
+  ['N.º', 'Metros', 'Pies', 'Señal', 'Nivel'].forEach(t => { const th = document.createElement('th'); th.textContent = t; cab.appendChild(th); });
+  const cuerpo = tabla.createTBody();
+  r.fallas.forEach((f, i) => {
+    const fila = cuerpo.insertRow();
+    const critica = f.nivel === 'critica';
+    [String(i + 1), num(f.mm / 1000), num(f.mm / MM_POR_PIE), num(f.amplitud, 1), critica ? 'Crítica' : 'Menor'].forEach((v, k) => {
+      const td = fila.insertCell(); td.textContent = v;
+      if (k === 4) td.className = critica ? 'critica' : 'menor';
+    });
+  });
+  caja.appendChild(tabla);
+}
+
+function pintarDatosOrden(r) {
+  const caja = $('datosOrden');
+  caja.innerHTML = '';
+  const grupos = [
+    ['Orden', [['Orden de producción', r.op], ['Cliente / diseño', r.orden.clienteDiseno], ['Lote', r.orden.lote],
+      ['Especificación', r.orden.especificacion], ['Operador', r.orden.operador], ['Locación', r.orden.locacion]]],
+    ['Tubería', [['Diámetro', r.tuberia.diametro], ['Pared', r.tuberia.pared], ['Grado', r.tuberia.grado],
+      ['Peso', r.tuberia.peso], ['Conexiones', r.tuberia.conexiones], ['Rango', r.tuberia.rango]]]
+  ];
+  grupos.forEach(([titulo, filas]) => {
+    const t = document.createElement('div'); t.className = 'titulo'; t.textContent = titulo; caja.appendChild(t);
+    filas.forEach(([k, v]) => {
+      const d = document.createElement('div');
+      const a = document.createElement('span'); a.textContent = k;
+      const b = document.createElement('span'); b.textContent = dato(v);
+      d.append(a, b); caja.appendChild(d);
+    });
+  });
+}
+
+// ---------- Gráfico ----------
+
+// Marcas "redondas" de un eje (1, 2, 2.5, 5 y 10 por potencia de diez), hasta unas 9
+function marcas(minimo, maximo) {
+  const dv = maximo - minimo;
+  if (!(dv > 0)) return [];
+  const escala = Math.pow(10, Math.floor(Math.log10(dv / 9)));
+  const paso = [1, 2, 2.5, 5, 10, 20].map(p => p * escala).find(p => p >= dv / 9);
+  const lista = [];
+  for (let v = Math.ceil(minimo / paso - 1e-9) * paso; v <= maximo + paso * 1e-9; v += paso) lista.push(Math.round(v * 1e6) / 1e6);
+  return lista;
+}
+
+// Eje en pies, arriba del gráfico (el de abajo está en metros). Se recalcula con el zoom.
+const pluginPies = {
+  id: 'pies',
+  afterDraw(c) {
+    const x = c.scales.x, a = c.chartArea, g = c.ctx;
+    const desde = x.min * 1000 / MM_POR_PIE, hasta = x.max * 1000 / MM_POR_PIE;
+    g.save();
+    g.fillStyle = COLOR.tenue; g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 1;
+    g.font = '11px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
+    marcas(desde, hasta).forEach(p => {
+      const px = x.getPixelForValue(p * MM_POR_PIE / 1000);
+      g.beginPath(); g.moveTo(px, a.top); g.lineTo(px, a.top - 4); g.stroke();
+      g.fillText(String(p).replace('.', ','), px, a.top - 6);
+    });
+    g.textAlign = 'center'; g.fillText('pies', (a.left + a.right) / 2, a.top - 20);
+    g.restore();
+  }
+};
+
+// El nombre de cada línea de umbral, afuera del gráfico y a su altura: nunca tapa la señal
+const pluginUmbrales = {
+  id: 'umbrales',
+  afterDraw(c, args, opciones) {
+    const y = c.scales.y, a = c.chartArea, g = c.ctx;
+    g.save();
+    g.font = '11px Arial, Helvetica, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+    [[opciones.critico, COLOR.critica, 'crítico'], [opciones.menor, COLOR.menor, 'menor']].forEach(([valor, color, texto]) => {
+      if (valor < y.min || valor > y.max) return;
+      g.fillStyle = color; g.fillText(texto, a.right + 6, y.getPixelForValue(valor));
+    });
+    g.restore();
+  }
+};
+
+// Marcas redondas en los dos ejes (sin un número suelto en el borde, como "286" o "12,5")
+const marcasRedondas = scale => { scale.ticks = marcas(scale.min, scale.max).map(value => ({ value })); };
+
+const pluginCursor = {
+  id: 'cursor',
+  afterDraw(c) {
+    const a = c.tooltip && c.tooltip.getActiveElements ? c.tooltip.getActiveElements() : [];
+    if (!a.length) return;
+    const x = a[0].element.x, g = c.ctx;
+    g.save(); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x, c.chartArea.top); g.lineTo(x, c.chartArea.bottom); g.stroke(); g.restore();
+  }
+};
+
+function configGrafico(r) {
+  const largoM = (r.largoMm || (r.traza.length ? Math.max(...r.traza.map(p => p[0])) : 1000)) / 1000;
+  const techo = Math.max(r.umbralCritico * 1.4, ...r.traza.map(p => p[1] * 1.1));
+  const entradaM = r.mascaraEntradaMm / 1000, salidaM = r.mascaraSalidaMm / 1000;
+
+  const puntos = r.traza.map(([mm, a]) => ({ x: mm / 1000, y: a }));
+  const fallas = r.fallas.map((f, i) => ({ x: f.mm / 1000, y: f.amplitud, n: i + 1, nivel: f.nivel }));
+  const colorFalla = f => f.nivel === 'critica' ? COLOR.critica : COLOR.menor;
+
+  const linea = (valor, color) => ({
+    type: 'line', yMin: valor, yMax: valor, borderColor: color, borderWidth: 1.5, borderDash: [6, 4]
+  });
+  const zona = (desde, hasta) => ({
+    type: 'box', xMin: desde, xMax: hasta, backgroundColor: 'rgba(150,160,175,.18)', borderWidth: 0, drawTime: 'beforeDatasetsDraw'
+  });
+
+  return {
+    type: 'line',
+    data: {
+      datasets: [
+        { label: 'Señal TDS', data: puntos, borderColor: COLOR.senal, borderWidth: 1.3, pointRadius: 0, pointHoverRadius: 3, tension: 0, order: 2 },
+        { type: 'scatter', label: 'Fallas', data: fallas, pointStyle: 'triangle', rotation: 180, pointRadius: 7, pointHoverRadius: 9,
+          backgroundColor: fallas.map(colorFalla), borderColor: fallas.map(colorFalla), order: 1 }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, parsing: false, normalized: true,
+      layout: { padding: { top: 34, right: 52 } },
+      interaction: { mode: 'nearest', axis: 'x', intersect: false },
+      scales: {
+        x: { type: 'linear', min: 0, max: largoM, title: { display: true, text: 'Posición desde la punta (m)', color: COLOR.tenue },
+             grid: { color: COLOR.rejilla }, afterBuildTicks: marcasRedondas, ticks: { color: COLOR.tenue, callback: v => String(Math.round(v * 100) / 100).replace('.', ',') } },
+        y: { min: 0, max: techo, title: { display: true, text: 'Señal TDS', color: COLOR.tenue },
+             grid: { color: COLOR.rejilla }, afterBuildTicks: marcasRedondas, ticks: { color: COLOR.tenue, callback: v => String(Math.round(v * 100) / 100).replace('.', ',') } }
+      },
+      plugins: {
+        legend: { display: false },
+        umbrales: { critico: r.umbralCritico, menor: r.umbralMenor },
+        tooltip: {
+          callbacks: {
+            title: items => {
+              const p = items[0].raw;
+              return items[0].datasetIndex === 1 ? `Falla ${p.n} · ${p.nivel === 'critica' ? 'crítica' : 'menor'}` : `${num(p.x)} m`;
+            },
+            label: item => {
+              const p = item.raw;
+              return item.datasetIndex === 1
+                ? `${num(p.x)} m · ${num(p.x * 1000 / MM_POR_PIE)} pies · señal ${num(p.y, 1)}`
+                : `${num(p.x * 1000 / MM_POR_PIE)} pies · señal ${num(p.y, 1)}`;
+            }
+          }
+        },
+        annotation: {
+          annotations: {
+            entrada: zona(0, entradaM),
+            salida: zona(largoM - salidaM, largoM),
+            critico: linea(r.umbralCritico, COLOR.critica),
+            menor: linea(r.umbralMenor, COLOR.menor)
+          }
+        },
+        zoom: {
+          zoom: { drag: { enabled: true, backgroundColor: 'rgba(0,191,255,.15)' }, mode: 'x' },
+          pan: { enabled: true, mode: 'x', modifierKey: 'ctrl' },
+          limits: { x: { min: 'original', max: 'original' } }
+        }
+      }
+    },
+    plugins: [pluginPies, pluginUmbrales, pluginCursor]
+  };
+}
+
+async function mostrar() {
+  mostrarError(null);
+  const id = $('reporte').value;
+  if (!id) return;
+
+  const r = await obtenerReporte(id);
+
+  pintarResultado(r);
+  pintarFallas(r);
+  pintarDatosOrden(r);
+  $('bloques').style.display = 'grid';
+  $('titulo').textContent = `Caño ${r.cano}${r.calibracion ? ' (calibración)' : ''} · OP ${r.op}`;
+  $('btnPdf').disabled = false;
+
+  if (!r.traza.length) {
+    if (chart) { chart.destroy(); chart = null; }
+    $('leyenda').style.display = 'none';
+    $('vacio').textContent = 'Este reporte no tiene la traza del gráfico guardada';
+    $('vacio').style.display = 'flex';
+    actualizarUrl();
+    return;
+  }
+
+  if (chart) chart.destroy();
+  $('vacio').style.display = 'none';
+  $('leyenda').style.display = 'flex';
+  chart = new Chart($('chart'), configGrafico(r));
+  actualizarUrl();
+}
+
+// ---------- PDF ----------
+
+// Se abre en una pestaña nueva, en el visor de PDF del navegador: una
+// descarga forzada la bloquean Chrome/Edge/Brave porque la app es http://.
+// Desde esa pestaña se guarda o se imprime con el nombre correcto.
+function abrirPdf() {
+  const id = $('reporte').value;
+  if (id) window.open(`/api/flujo/reportes/${id}/pdf`, '_blank');
+}
+
+// ---------- Eventos ----------
+
+const conAviso = fn => async (...args) => { try { await fn(...args); } catch (err) { mostrarError(err); } };
+
+$('op').addEventListener('change', conAviso(() => cargarCanos()));
+$('op').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+['input', 'focus'].forEach(ev => $('op').addEventListener(ev, e => sugerirOps(e.target.value)));
+$('cano').addEventListener('change', conAviso(() => cargarReportes()));
+$('reporte').addEventListener('change', conAviso(mostrar));
+$('btnReset').addEventListener('click', () => chart && chart.resetZoom());
+$('btnPdf').addEventListener('click', abrirPdf);
+
+// Arranque: respeta ?op=&cano=&reporte= para poder compartir un link.
+conAviso(async () => {
+  const inicial = Object.fromEntries(new URLSearchParams(location.search));
+  await cargarOps();
+  if (inicial.op) {
+    $('op').value = inicial.op;
+    await cargarCanos(inicial.cano);
+    if (inicial.reporte && $('reporte').value !== inicial.reporte) await cargarReportes(inicial.reporte);
+  }
+})();
+</script>
+</body>
+</html>
