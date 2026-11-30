@@ -506,6 +506,16 @@ const REGLAS = [
     },
 
     {
+        id: 'visor-flujo',
+        area: 'Visor de Flujo Disperso',
+        patron: /^Visor de flujo disperso:/,
+        explicar: () => ({
+            queSignifica: 'No se pudieron consultar los reportes de flujo disperso. Si el mensaje habla de un nombre de objeto no válido, la tabla todavía no existe en la base; si habla de permiso denegado, a la cuenta de lectura le falta el SELECT sobre la tabla. En los demás casos casi siempre es porque el SQL Server no respondió.',
+            queHacer: `Si es la primera vez, avisar a quien administra la base: hay que crear la tabla (script sql/ndt_reporte_cano.sql) y darle SELECT a la cuenta de lectura. Si ya funcionaba, reintentar en un rato y, si sigue fallando, ${ver_cortes_sql}`
+        })
+    },
+
+    {
         id: 'lote-ph',
         area: 'Visor PH',
         patron: /^Lote PH/,
