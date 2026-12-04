@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ensayo de Bursting</title>
+<script src="/bursting-assets/chart.min.js"></script>
+<style>
+:root{
+  --bg:#101215; --panel:#181b20; --panel2:#20242b; --borde:#2b3038; --texto:#e9edf2; --tenue:#8d97a5;
+  --acento:#3b9bff; --ok:#2ee66b; --aviso:#ffc107; --error:#ff6b75;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--texto);}
+button{font:inherit;color:inherit}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- Barra superior ---------- */
+header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--borde);background:linear-gradient(180deg,#171a1f,#12151a)}
+header a{color:var(--acento);text-decoration:none;font-weight:bold}
+header h1{font-size:20px;margin:0;flex:1;min-width:180px}
+.pildoras{display:flex;gap:8px;flex-wrap:wrap}
+.pildora{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:bold;letter-spacing:.03em;border:1px solid var(--borde);background:var(--panel2);color:var(--tenue);white-space:nowrap}
+.pildora::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
+.pildora.ok{color:var(--ok);border-color:#1f5a33;background:#13291b}
+.pildora.ok::before{box-shadow:0 0 8px currentColor}
+.pildora.mal{color:var(--error);border-color:#6b1f27;background:#2c1318}
+.pildora.activa{color:var(--acento);border-color:#1d4a7d;background:#10233b}
+.pildora.activa::before{box-shadow:0 0 8px currentColor;animation:late 1.4s ease-in-out infinite}
+.pildora.modo{color:var(--aviso);border-color:#6b4a10;background:#2b2210}
+.pildora.modo::before{display:none}
+@keyframes late{50%{opacity:.35}}
+
+.aviso{display:none;margin:14px 20px 0;padding:10px 14px;border-radius:8px;background:#2c1318;border:1px solid #6b1f27;color:#ffb3b9;font-size:14px}
+
+/* ---------- Tablero ---------- */
+.tablero{display:grid;grid-template-columns:430px minmax(0,1fr);gap:16px;padding:16px 20px 28px;align-items:start}
+.columna{display:flex;flex-direction:column;gap:16px;min-width:0}
+.tarjeta{background:var(--panel);border:1px solid var(--borde);border-radius:12px;padding:14px 16px;box-shadow:0 1px 0 rgba(255,255,255,.03) inset}
+.tarjeta h2{margin:0 0 12px;font-size:12px;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;color:var(--tenue);display:flex;align-items:center;gap:8px}
+.tarjeta h2 .etiqueta{margin-left:auto;font-size:11px;letter-spacing:.02em;text-transform:none;font-weight:normal}
+.tenue{color:var(--tenue)}
+.chica{font-size:12px}
+
+/* Dato: etiqueta chica + valor. "sin" = todavía no conectado al PLC. */
+.datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+.dato small{display:block;font-size:11px;color:var(--tenue);margin-bottom:2px}
+.dato b{font-size:22px;font-weight:bold}
+.dato.grande b{font-size:34px;color:var(--acento)}
+.dato .sin,.fila .sin,.dato b.sin,.fila b.sin{color:#5a636f;font-weight:normal}
+.fila{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:7px 0;border-top:1px solid #23272e;font-size:14px}
+.fila:first-of-type{border-top:0}
+.fila span:first-child{color:var(--tenue)}
+.fila b{font-weight:bold}
+
+/* Luces */
+.luces{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.luces .luz:last-child:nth-child(odd){grid-column:1/-1}
+/* Los sensores van uno debajo del otro, como están en la máquina */
+.luces.sensores{grid-template-columns:1fr;margin-top:8px}
+.luz{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;background:var(--panel2);border:1px solid #2a2f37;font-size:13px}
+.luz i{flex:none;width:14px;height:14px;border-radius:50%;background:#3a414b;border:1px solid #4a525e}
+.luz.on i{background:var(--ok);border-color:#8cf5ae;box-shadow:0 0 10px var(--ok)}
+.luz.nd i{background:transparent;border:1px dashed #565f6b}
+.luz span{flex:1;line-height:1.15}
+.luz em{font-style:normal;font-size:11px;color:var(--tenue)}
+.luz.on em{color:var(--ok)}
+.luz.mala.on i{background:var(--error);border-color:#ffb3b9;box-shadow:0 0 10px var(--error)}
+.luz.mala.on em{color:var(--error)}
+
+/* Presión */
+.presion{display:flex;gap:18px;align-items:stretch}
+.barra-presion{position:relative;flex:none;width:58px;height:250px;margin:4px 0 4px 22px}
+.barra-presion .pista{position:absolute;inset:0;border-radius:10px;background:#0d0f12;border:1px solid #333a44;overflow:hidden}
+/* El degradé abarca toda la barra (248 px de alto útil) y el relleno lo recorta: el color depende de la presión, no del alto del relleno */
+.barra-presion .nivel{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(0deg,#1f78d1,#3b9bff 55%,#ffc107 85%,#ff6b75) bottom/100% 248px no-repeat;transition:height .5s ease-out}
+.barra-presion .marca{position:absolute;right:100%;margin-right:5px;transform:translateY(50%);font-size:10px;color:var(--tenue);white-space:nowrap}
+.barra-presion .marca::after{content:"";position:absolute;left:100%;top:50%;width:4px;border-top:1px solid #4a525e;margin-left:1px}
+.presion-datos{flex:1;display:flex;flex-direction:column;justify-content:center;min-width:0}
+
+/* Valores que se pueden fijar (escriben en el PLC): el mismo casillero muestra el valor y, tocándolo, lo cambia.
+   Borde azul = se puede cambiar; borde apagado = por ahora solo se lee; amarillo = falta confirmar. */
+.fila.ajuste{align-items:center;padding:3px 0}
+input.valor{width:100%;min-width:0;margin:0;padding:4px 8px;border-radius:7px;border:1px solid #2c5f99;background:#0d0f12;color:var(--texto);font:inherit;font-weight:bold;font-variant-numeric:tabular-nums;cursor:text}
+input.valor:hover{border-color:var(--acento)}
+input.valor:read-only{border-color:#2b3038;background:transparent;cursor:default}
+input.valor.pendiente{border-color:var(--aviso);background:#2b2210;color:#ffd878}
+input.valor.sin{color:#5a636f;font-weight:normal}
+.fila.ajuste input.valor{width:116px;text-align:right}
+.datos input.valor{display:block;height:44px;font-size:22px}
+.datos .grande input.valor{font-size:30px;color:var(--acento)}
+.datos .grande input.valor.pendiente{color:#ffd878}
+.datos input.valor.sin{color:#5a636f}
+input.valor::placeholder{color:#5a636f;font-weight:normal}
+.confirmar{display:none;margin-top:10px;padding:10px 11px;border-radius:8px;background:#2b2210;border:1px solid #6b4a10;color:#ffd878;font-size:13px;line-height:1.4}
+.confirmar.ver{display:block}
+.confirmar div+div{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.nota-ajuste{margin-top:8px;font-size:12px;line-height:1.35;color:var(--tenue)}
+.nota-ajuste.ok{color:var(--ok)}
+.nota-ajuste.mal{color:var(--error)}
+
+/* Tiempo del ensayo PH (solo se ve con el ensayo en PH) */
+.tiempo-ph{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 10px}
+.tiempo-ph[hidden]{display:none}
+.tiempo-ph span{font-size:13px;color:var(--tenue)}
+.tiempo-ph .grupo{flex:1;min-width:180px;margin:0}
+.tiempo-ph button:not(:disabled){cursor:pointer;border-color:#2c5f99}
+
+/* Comandos (bloqueados) */
+.bloqueo{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding:9px 11px;border-radius:8px;background:#2b2210;border:1px solid #6b4a10;color:#ffd878;font-size:12.5px;line-height:1.35}
+.bloqueo svg{flex:none;width:18px;height:18px}
+.grupo{display:flex;gap:8px;margin-bottom:10px}
+.comandos{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.comandos .grupo{margin-bottom:0}
+@media (max-width:520px){.comandos{grid-template-columns:1fr}}
+.grupo button,.acciones button{flex:1;padding:11px 8px;border-radius:8px;border:1px solid #333a44;background:var(--panel2);font-size:13px;font-weight:bold}
+.grupo button.elegido{border-color:#2c5f99;background:#112741;color:#9ccbff}
+.acciones{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.acciones button{padding:15px 8px;font-size:14px}
+.acciones .inicio{background:#123321;border-color:#1f5a33;color:#7ee2a0}
+.acciones .paro{background:#3a1217;border-color:#7a2530;color:#ff9aa3}
+button:disabled{opacity:.5;cursor:not-allowed}
+
+/* ---------- Gráfico ---------- */
+.grafico .barra{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.grafico h2{margin:0;flex:1;min-width:160px}
+.segmento{display:inline-flex;border:1px solid #333a44;border-radius:8px;overflow:hidden}
+.segmento button{background:var(--panel2);border:0;border-right:1px solid #333a44;padding:7px 12px;font-size:13px;cursor:pointer}
+.segmento button:last-child{border-right:0}
+.segmento button.elegido{background:#112741;color:#9ccbff;font-weight:bold}
+.boton{background:var(--panel2);border:1px solid #333a44;border-radius:8px;padding:7px 12px;font-size:13px;cursor:pointer}
+.boton:hover,.segmento button:hover{border-color:var(--acento)}
+.boton.elegido{border-color:var(--aviso);color:var(--aviso)}
+.lienzo{position:relative;height:clamp(340px,50vh,560px)}
+.vacio{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--tenue);font-size:15px;text-align:center;padding:20px;pointer-events:none}
+.series{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.serie{display:inline-flex;align-items:center;gap:8px;padding:6px 11px;border-radius:999px;border:1px solid #333a44;background:var(--panel2);font-size:12.5px}
+.serie i{width:11px;height:11px;border-radius:3px;background:var(--color)}
+.serie.apagada{opacity:.5;border-style:dashed}
+.serie.apagada i{background:transparent;border:1px dashed var(--tenue)}
+
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+
+/* En pantalla ancha, el gráfico y los comandos quedan a la vista mientras se baja por los datos de la izquierda */
+@media (min-width:1001px){
+  .columna.der{position:sticky;top:16px}
+}
+@media (max-width:1000px){
+  .tablero{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:520px){
+  header,.tablero{padding-left:12px;padding-right:12px}
+  .aviso{margin-left:12px;margin-right:12px}
+  .luces{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){
+  .pildora.activa::before{animation:none}
+  .barra-presion .nivel{transition:none}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <a href="/">&larr; Menú</a>
+  <h1>Ensayo de Bursting</h1>
+  <div class="pildoras">
+    <span class="pildora" id="pEnsayo">Sin datos</span>
+    <span class="pildora" id="pPlc">Conectando…</span>
+    <span class="pildora modo" id="pModo" title="La pantalla no le escribe nada al PLC">Solo lectura</span>
+  </div>
+</header>
+
+<div class="aviso" id="aviso" role="alert"></div>
+
+<main class="tablero">
+
+  <!-- ===== Columna izquierda: datos y comandos ===== -->
+  <div class="columna">
+
+    <section class="tarjeta">
+      <h2>Orden de producción</h2>
+      <div class="datos">
+        <div class="dato grande ajuste" data-campo="op" data-dir="MW150"><small>N.º de OP</small><input class="valor sin" id="vOp" value="—" type="text" inputmode="numeric" maxlength="5" autocomplete="off" aria-label="N.º de OP" readonly></div>
+        <div class="dato grande ajuste" data-campo="cano" data-dir="MW152"><small>N.º de caño</small><input class="valor sin" id="vCano" value="—" type="text" inputmode="numeric" maxlength="5" autocomplete="off" aria-label="N.º de caño" readonly></div>
+        <!-- Sin data-campo: es solo para mostrarlo, no va al PLC -->
+        <div class="dato"><small>Legajo</small><input class="valor" id="vLegajo" type="text" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="—" aria-label="Legajo del operador" title="Legajo del operador: solo se muestra en esta pantalla"></div>
+      </div>
+      <div id="zonaConfirmarOrden"></div>
+      <div class="nota-ajuste" id="notaOrden" role="status"></div>
+      <div class="fila" style="margin-top:12px">
+        <span>Valor de PH encontrado</span>
+        <b><span class="sin" title="Todavía no conectado al PLC">—</span></b>
+      </div>
+      <div style="margin-top:10px">
+        <button class="boton" disabled title="Todavía no conectado al PLC">Buscar datos</button>
+      </div>
+    </section>
+
+    <section class="tarjeta">
+      <h2>Presión <span class="etiqueta tenue">PSI</span></h2>
+      <div class="presion">
+        <div class="barra-presion" id="barra" aria-hidden="true">
+          <div class="pista"><div class="nivel" id="nivel"></div></div>
+        </div>
+        <div class="presion-datos">
+          <div class="fila"><span>Pico del ensayo</span><b class="num sin" id="vPico">—</b></div>
+          <div class="fila"><span>Presión de ensayo</span><b class="num sin" id="vPresionEnsayo" title="MW148">—</b></div>
+          <div class="fila"><span>Presión de diseño</span><b class="num sin" id="vPresionDiseno" title="MW154">—</b></div>
+          <div class="fila"><span title="Presión que mide el PLC en este momento">PV</span><b class="num sin" id="vPresion" title="MW1006">—</b></div>
+          <div class="fila ajuste" data-campo="sp" data-dir="MW140"><span>SP</span><input class="valor sin" id="vSp" value="—" type="text" inputmode="numeric" maxlength="5" autocomplete="off" aria-label="SP" readonly></div>
+          <div class="fila ajuste" data-campo="limiteCarga" data-dir="MW146"><span>Límite de carga</span><input class="valor sin" id="vLimite" value="—" type="text" inputmode="numeric" maxlength="5" autocomplete="off" aria-label="Límite de carga" readonly></div>
+          <div class="fila ajuste" data-campo="rpmCarga" data-dir="MW142"><span>RPM de carga</span><input class="valor sin" id="vRpmCarga" value="—" type="text" inputmode="numeric" maxlength="5" autocomplete="off" aria-label="RPM de carga" readonly></div>
+          <div class="fila ajuste" data-campo="rpmPrueba" data-dir="MW144"><span>RPM de prueba</span><input class="valor sin" id="vRpmPrueba" value="—" type="text" inputmode="numeric" maxlength="5" autocomplete="off" aria-label="RPM de prueba" readonly></div>
+        </div>
+      </div>
+      <div id="zonaConfirmarAjuste">
+        <div class="confirmar" id="confirmar" role="alertdialog" aria-labelledby="confirmarTexto">
+          <div id="confirmarTexto"></div>
+          <div><button type="button" class="boton" id="btnConfirmar">Sí, escribir en el PLC</button><button type="button" class="boton" id="btnCancelar">Cancelar</button></div>
+        </div>
+      </div>
+      <div class="nota-ajuste" id="notaAjuste" role="status"></div>
+    </section>
+
+    <section class="tarjeta">
+      <h2>Estado del equipo</h2>
+      <div class="luces">
+        <div class="luz nd" id="lzEnsayando"><i></i><span>Ensayo en curso<br><em>M12</em></span></div>
+        <div class="luz nd" id="lzAutomatico"><i></i><span>Automático<br><em>M119</em></span></div>
+        <div class="luz nd" id="lzAprobado"><i></i><span>Ensayo aprobado<br><em>M13</em></span></div>
+        <div class="luz nd mala" id="lzRechazado"><i></i><span>Ensayo rechazado<br><em>M14</em></span></div>
+      </div>
+      <div class="luces sensores" role="group" aria-label="Sensores">
+        <div class="luz nd" id="lzSensorArriba"><i></i><span>Sensor de arriba<br><em>MW300.7</em></span></div>
+        <div class="luz nd" id="lzSensorAbajo"><i></i><span>Sensor de abajo<br><em>MW300.6</em></span></div>
+      </div>
+      <div style="margin-top:10px">
+        <div class="fila"><span>Bomba</span><b class="num sin" id="vBomba" title="MW300.0">—</b></div>
+        <div class="fila"><span>Prueba en estado</span><b><span class="sin" title="Todavía no conectado al PLC">—</span></b></div>
+        <div class="fila"><span>Parada de emergencia</span><b class="num sin" id="vEmergencia" title="MW300.4: falta confirmar qué valor significa emergencia activada">—</b></div>
+        <div class="fila"><span>Tiempo actual de ensayo</span><b class="num sin" id="vTiempo" title="MW156">—</b></div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ===== Columna derecha: gráfico y comandos ===== -->
+  <div class="columna der">
+    <section class="tarjeta grafico">
+      <div class="barra">
+        <h2>Presión de prueba</h2>
+        <div class="segmento" id="ventanas" role="group" aria-label="Tiempo que se muestra">
+          <button type="button" data-seg="60">1 min</button>
+          <button type="button" data-seg="300" class="elegido">5 min</button>
+          <button type="button" data-seg="600">10 min</button>
+          <button type="button" data-seg="1800">30 min</button>
+        </div>
+        <button type="button" class="boton" id="btnPausa" title="Congela el gráfico para mirarlo; los datos siguen llegando">⏸ Pausar</button>
+      </div>
+      <div class="lienzo">
+        <canvas id="grafico"></canvas>
+        <div class="vacio" id="vacio">Esperando datos del PLC…</div>
+      </div>
+      <div class="series">
+        <span class="serie" style="--color:#3b9bff" title="MW1006"><i></i>Presión de prueba</span>
+        <span class="serie apagada" style="--color:#2ee66b" title="Todavía no conectado al PLC"><i></i>Bomba en marcha</span>
+        <span class="serie" style="--color:#c98500" title="MW340.4"><i></i>Válvula baja</span>
+        <span class="serie" style="--color:#d55181" title="MW340.5"><i></i>Válvula sube</span>
+        <span class="serie" style="--color:#199e70" title="MW440"><i></i>RPM bomba</span>
+        <span class="serie apagada" title="Todavía no conectado al PLC"><i></i>Consigna PID</span>
+      </div>
+      <div class="chica tenue" style="margin-top:10px">Zona sombreada: ensayo en curso. Corte en la línea: el PLC no respondió. Debajo de la presión: RPM de la bomba y válvulas (línea alta = activada), leídas una vez por segundo. Los ensayos completos están en el Visor de Ensayos.</div>
+    </section>
+
+    <section class="tarjeta">
+      <h2>Comandos</h2>
+      <div class="bloqueo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2z"/><path d="M11 16a1 1 0 1 0 2 0a1 1 0 0 0 -2 0"/><path d="M8 11v-4a4 4 0 1 1 8 0v4"/></svg>
+        <span>Bloqueados: modo, tipo de ensayo, inicio y paro todavía no escriben en el PLC. El ensayo se sigue manejando desde la pantalla del PLC.</span>
+      </div>
+      <div class="comandos">
+        <div class="grupo" aria-label="Modo" title="Resaltado: el modo que informa el PLC (M119)">
+          <button disabled id="bAutomatico">Automático</button>
+          <button disabled id="bManual">Manual</button>
+        </div>
+        <div class="grupo" aria-label="Tipo de ensayo" title="Resaltado: el tipo que informa el PLC (MW0.0)">
+          <button disabled id="bBursting">Ensayo Bursting</button>
+          <button disabled id="bPh">Ensayo PH</button>
+        </div>
+      </div>
+      <div class="tiempo-ph" id="tiempoPh" hidden>
+        <span>Tiempo del ensayo PH</span>
+        <div class="grupo" role="group" aria-label="Tiempo del ensayo PH">
+          <button type="button" data-min="2" title="Escribe 1250 en MW1" disabled>2 min</button>
+          <button type="button" data-min="10" title="Escribe 6050 en MW1" disabled>10 min</button>
+        </div>
+      </div>
+      <div id="zonaConfirmarTiempo"></div>
+      <div class="nota-ajuste" id="notaTiempo" role="status" style="margin:0 0 10px"></div>
+      <div class="acciones">
+        <button disabled class="inicio">Inicio de ensayo</button>
+        <button disabled class="paro">Paro de ensayo</button>
+      </div>
+    </section>
+  </div>
+
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+const ESCALA_MAXIMA = 10000;        // PSI: tope de la barra de presión (la pantalla del PLC llega a 10.000)
+const PUNTOS_MAXIMOS = 1800;        // 30 min a una lectura por segundo
+const PERIODO_MS = 1000;
+
+const fmt = n => Number(n).toLocaleString('es-AR');
+
+const puntos = [];                  // { x: segundos, y: presión | null, e: hay ensayo en curso }
+// Señales de las válvulas: van a la par de «puntos». v es el valor (true | false) y la altura
+// «y» lo dibuja en su renglón de la franja de abajo; sin dato, y = null (corte en la línea).
+const valvulaBaja = [];
+const valvulaSube = [];
+const rpmBomba = [];                // también a la par de «puntos»
+const RENGLON = { baja: { apagada: 0.2, activa: 0.9 }, sube: { apagada: 1.4, activa: 2.1 } };
+const NOMBRES_FALLO = {
+  ensayando: 'ensayo en curso', resultado: 'ensayo aprobado y rechazado', automatico: 'automático', op: 'OP', cano: 'caño', presion: 'PV', tipoEnsayo: 'tipo de ensayo', tiempoPh: 'tiempo de PH',
+  consignas: 'presiones y RPM', estados: 'bomba, parada de emergencia y sensores', valvulas: 'válvulas', rpmBomba: 'RPM de la bomba'
+};
+let ventanaSeg = 300;
+let pausado = false;
+let temporizador = null;
+let consultando = false;
+let primeraVez = true;
+let pico = null;                    // máxima presión vista del ensayo en curso (o del último)
+let picoDe = null;                  // hora de inicio del ensayo al que corresponde ese pico
+
+// ---------- Estado de las lucecitas, pastillas y datos ----------
+
+function pildora(id, clase, texto) {
+  const el = $(id);
+  el.className = 'pildora' + (clase ? ' ' + clase : '');
+  el.textContent = texto;
+}
+
+function luz(id, valor) {
+  const el = $(id);
+  el.classList.remove('on', 'nd');
+  const em = el.querySelector('em');
+  if (!el.dataset.cod) el.dataset.cod = em.textContent;
+  if (valor === null || valor === undefined) {
+    el.classList.add('nd');
+    em.textContent = el.dataset.cod + ' · sin dato';
+  } else {
+    if (valor) el.classList.add('on');
+    em.textContent = el.dataset.cod + (valor ? ' · activo' : ' · apagado');
+  }
+}
+
+function aviso(texto) {
+  $('aviso').textContent = texto || '';
+  $('aviso').style.display = texto ? 'block' : 'none';
+}
+
+function numero(id, valor) {
+  const vacio = valor === null || valor === undefined;
+  $(id).textContent = vacio ? '—' : fmt(valor);
+  $(id).classList.toggle('sin', vacio);
+}
+
+// Dato de texto: null o undefined = sin dato
+function texto(id, valor) {
+  const vacio = valor === null || valor === undefined;
+  $(id).textContent = vacio ? '—' : valor;
+  $(id).classList.toggle('sin', vacio);
+}
+
+// Números y estados que salen de MW140-MW148, MW300 y M119. Sin dato, todo queda en «—».
+function pintarEquipo(consignas, estados, automatico, tipoEnsayo) {
+  const c = consignas || {};
+  numero('vPresionEnsayo', c.presionEnsayo);
+  numero('vPresionDiseno', c.presionDiseno);
+  numero('vTiempo', c.tiempoEnsayo);
+  ponerValor('sp', c.sp);
+  ponerValor('limiteCarga', c.limiteCarga);
+  ponerValor('rpmCarga', c.rpmCarga);
+  ponerValor('rpmPrueba', c.rpmPrueba);
+  texto('vBomba', estados ? (estados.bomba ? 'En marcha' : 'Detenida') : null);
+  // Sin interpretar: todavía no se sabe qué valor del bit es «emergencia activada»
+  texto('vEmergencia', estados ? 'Señal en ' + (estados.paradaEmergencia ? '1' : '0') : null);
+  luz('lzSensorArriba', estados ? estados.sensorArriba : null);
+  luz('lzSensorAbajo', estados ? estados.sensorAbajo : null);
+  $('bAutomatico').classList.toggle('elegido', automatico === true);
+  $('bManual').classList.toggle('elegido', automatico === false);
+  $('bBursting').classList.toggle('elegido', tipoEnsayo === 'bursting');
+  $('bPh').classList.toggle('elegido', tipoEnsayo === 'ph');
+}
+
+function pintarPresion(valor) {
+  numero('vPresion', valor);
+  const hayValor = valor !== null && valor !== undefined;
+  $('nivel').style.height = hayValor ? Math.max(0, Math.min(100, valor / ESCALA_MAXIMA * 100)) + '%' : '0';
+}
+
+// Marcas de la barra de presión (0 a 10.000)
+(function marcas() {
+  const barra = $('barra');
+  [0, 2500, 5000, 7500, 10000].forEach(v => {
+    const m = document.createElement('span');
+    m.className = 'marca num';
+    m.style.bottom = (v / ESCALA_MAXIMA * 100) + '%';
+    m.textContent = v >= 1000 ? fmt(v) : v;
+    barra.appendChild(m);
+  });
+})();
+
+// ---------- Gráfico ----------
+
+const bandaEnsayo = {
+  id: 'bandaEnsayo',
+  beforeDatasetsDraw(chart) {
+    const { ctx, chartArea, scales } = chart;
+    if (!chartArea) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(59,155,255,.11)';
+    ctx.beginPath();
+    ctx.rect(chartArea.left, chartArea.top, chartArea.width, chartArea.height);
+    ctx.clip();
+    let desde = null;
+    const cerrar = x => {
+      const a = scales.x.getPixelForValue(desde), b = scales.x.getPixelForValue(x);
+      ctx.fillRect(a, chartArea.top, Math.max(b - a, 1), chartArea.height);
+      desde = null;
+    };
+    for (const p of puntos) {
+      if (p.e && desde === null) desde = p.x;
+      if (!p.e && desde !== null) cerrar(p.x);
+    }
+    if (desde !== null) cerrar(puntos[puntos.length - 1].x);
+    ctx.restore();
+  }
+};
+
+const cruz = {
+  id: 'cruz',
+  afterDatasetsDraw(chart) {
+    const activos = chart.tooltip && chart.tooltip.getActiveElements();
+    if (!activos || !activos.length) return;
+    const { ctx, chartArea } = chart;
+    const x = activos[0].element.x;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,.35)';
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(x, chartArea.top); ctx.lineTo(x, chartArea.bottom); ctx.stroke();
+    ctx.restore();
+  }
+};
+
+const horaDe = seg => new Date(seg * 1000).toLocaleTimeString('es-AR', { hour12: false });
+
+// Cada cuántos segundos va una marca del eje de tiempo, según la ventana que se muestra
+const PASO_MARCAS = { 60: 10, 300: 60, 600: 120, 1800: 300 };
+
+// Una señal de sí/no: escalones, sin relleno
+const senal = (label, data, color) => ({
+  label, data, yAxisID: 'senales', parsing: false, normalized: true,
+  borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, stepped: 'before', spanGaps: false, fill: false
+});
+
+const chart = new Chart($('grafico'), {
+  type: 'line',
+  plugins: [bandaEnsayo, cruz],
+  data: {
+    datasets: [{
+      label: 'Presión de prueba',
+      data: puntos,
+      parsing: false,
+      normalized: true,
+      borderColor: '#3b9bff',
+      borderWidth: 2,
+      pointRadius: 0,
+      pointHoverRadius: 4,
+      tension: 0.15,
+      spanGaps: false,
+      fill: true,
+      backgroundColor: ctx => {
+        const area = ctx.chart.chartArea;
+        if (!area) return 'rgba(59,155,255,.12)';
+        const g = ctx.chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+        g.addColorStop(0, 'rgba(59,155,255,.30)');
+        g.addColorStop(1, 'rgba(59,155,255,0)');
+        return g;
+      }
+    }, senal('Válvula baja', valvulaBaja, '#c98500'), senal('Válvula sube', valvulaSube, '#d55181'), {
+      label: 'RPM bomba', data: rpmBomba, yAxisID: 'rpm', parsing: false, normalized: true,
+      borderColor: '#199e70', backgroundColor: '#199e70', borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, spanGaps: false, fill: false
+    }]
+  },
+  options: {
+    animation: false,
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: 'nearest', axis: 'x', intersect: false },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        callbacks: {
+          labelColor: item => ({ borderColor: item.dataset.borderColor, backgroundColor: item.dataset.borderColor }),
+          title: items => items.length ? horaDe(items[0].parsed.x) : '',
+          label: item => {
+            if (item.datasetIndex === 0) return item.parsed.y === null ? 'Sin dato' : `Presión: ${fmt(item.parsed.y)} PSI`;
+            if (item.dataset.yAxisID === 'rpm') return `RPM bomba: ${item.raw.y === null ? 'sin dato' : fmt(item.raw.y)}`;
+            const v = item.raw.v;
+            return `${item.dataset.label}: ${v === null ? 'sin dato' : v ? 'activada' : 'apagada'}`;
+          }
+        }
+      }
+    },
+    scales: {
+      x: {
+        type: 'linear',
+        // Marcas en horas redondas (múltiplos del paso), según la ventana que se está mirando
+        afterBuildTicks(escala) {
+          const paso = PASO_MARCAS[ventanaSeg];
+          const marcas = [];
+          for (let v = Math.ceil(escala.min / paso) * paso; v <= escala.max; v += paso) marcas.push({ value: v });
+          escala.ticks = marcas;
+        },
+        ticks: { color: '#aab3bf', callback: v => horaDe(v), maxRotation: 0 },
+        grid: { color: '#262b33' }
+      },
+      y: {
+        beginAtZero: true,
+        suggestedMax: 1000,
+        grace: '8%',
+        title: { display: true, text: 'PSI', color: '#aab3bf' },
+        ticks: { color: '#aab3bf', callback: v => fmt(v) },
+        grid: { color: '#262b33' },
+        // La presión arriba y la franja de las válvulas abajo: dos áreas apiladas, mismo eje de tiempo
+        stack: 'apilado',
+        stackWeight: 4,
+        weight: 2               // la de más peso queda más arriba
+      },
+      rpm: {
+        type: 'linear',
+        position: 'left',
+        stack: 'apilado',
+        stackWeight: 1.4,
+        weight: 1,
+        beginAtZero: true,
+        suggestedMax: 100,
+        grace: '10%',
+        title: { display: true, text: 'RPM', color: '#aab3bf' },
+        // La marca de más arriba no se escribe: caería encima del «0» de la presión
+        ticks: { color: '#aab3bf', maxTicksLimit: 3, autoSkip: false, callback: (v, i, marcas) => i === marcas.length - 1 ? '' : fmt(v) },
+        grid: { color: '#262b33' },
+        border: { display: true, color: '#333a44' }
+      },
+      senales: {
+        type: 'linear',
+        position: 'left',
+        stack: 'apilado',
+        stackWeight: 1,
+        min: 0,
+        max: 2.4,
+        afterBuildTicks(escala) { escala.ticks = [{ value: 0.55 }, { value: 1.75 }]; },
+        ticks: { color: '#aab3bf', autoSkip: false, callback: v => v < 1.2 ? 'Baja' : 'Sube' },
+        grid: { display: false },
+        border: { display: true, color: '#333a44' }
+      }
+    }
+  }
+});
+
+function dibujar() {
+  if (pausado) return;
+  const ahora = puntos.length ? puntos[puntos.length - 1].x : Date.now() / 1000;
+  chart.options.scales.x.min = ahora - ventanaSeg;
+  chart.options.scales.x.max = ahora;
+  chart.update('none');
+  $('vacio').style.display = puntos.length ? 'none' : 'flex';
+}
+
+function puntoSenal(seg, renglon, valor) {
+  const hay = valor === true || valor === false;
+  return { x: seg, y: hay ? (valor ? renglon.activa : renglon.apagada) : null, v: hay ? valor : null };
+}
+
+function agregarPunto(seg, presion, ensayando, valvulas, rpm) {
+  const ultimo = puntos[puntos.length - 1];
+  if (ultimo && seg <= ultimo.x) return;      // lectura repetida o fuera de orden
+  puntos.push({ x: seg, y: presion, e: !!ensayando });
+  valvulaBaja.push(puntoSenal(seg, RENGLON.baja, valvulas ? valvulas.baja : null));
+  valvulaSube.push(puntoSenal(seg, RENGLON.sube, valvulas ? valvulas.sube : null));
+  rpmBomba.push({ x: seg, y: rpm === undefined ? null : rpm });
+  if (puntos.length > PUNTOS_MAXIMOS) {
+    const sobran = puntos.length - PUNTOS_MAXIMOS;
+    [puntos, valvulaBaja, valvulaSube, rpmBomba].forEach(serie => serie.splice(0, sobran));
+  }
+}
+
+// ---------- Cambiar valores (ESCRIBEN EN EL PLC) ----------
+// Nada se envía sin confirmar. El servidor vuelve a validar todo (permiso, interruptor, máximo,
+// y para los tiempos que el PLC esté en ensayo PH).
+
+let escritura = { permitida: false, motivo: null, maximos: {} };
+let hayPlc = false;
+let hayEnsayo = false;
+let esPH = false;                   // MW0.0 encendido
+let pendiente = null;               // cambio que espera confirmación (tipo: 'ajuste' | 'tiempo')
+let abiertaEn = 0;                  // cuándo apareció la pregunta
+let enviando = false;
+let escribiendoCampo = null;        // campo cuyo valor nuevo se está mandando al PLC
+let resultado = null;               // aviso del último intento: { zona, texto, clase, hasta }
+let ensayoParado = false;           // M12 leída y apagada
+
+const botonesTiempo = [...document.querySelectorAll('#tiempoPh button')];
+const maximoDe = campo => escritura.maximos[campo] ?? null;
+
+// Identificación del caño: no se cambia con un ensayo en curso (el servidor también lo controla).
+const ORDEN = ['op', 'cano'];
+const zonaDe = campo => ORDEN.includes(campo) ? 'orden' : 'presion';
+const ZONAS_CONFIRMAR = { orden: 'zonaConfirmarOrden', presion: 'zonaConfirmarAjuste', tiempo: 'zonaConfirmarTiempo' };
+// La OP y el caño son números de identificación: van sin separador de miles
+const mostrar = (campo, v) => ORDEN.includes(campo) ? String(v) : fmt(v);
+
+// Casilleros que muestran un valor del PLC y sirven para cambiarlo
+const campos = {};
+document.querySelectorAll('[data-campo]').forEach(el => {
+  campos[el.dataset.campo] = {
+    campo: el.dataset.campo,
+    dir: el.dataset.dir,
+    nombre: el.querySelector('span, small').textContent,
+    input: el.querySelector('input'),
+    actual: null,                   // lo último que informó el PLC
+    editado: false                  // hay algo escrito que todavía no es el valor del PLC
+  };
+});
+
+// Mientras se escribe en el casillero no se lo pisa. Con el cursor adentro el número va sin
+// separador de miles, que es como se escribe.
+function refrescarCampo(c) {
+  if (c.editado || escribiendoCampo === c.campo) return;
+  const vacio = c.actual === null;
+  const adentro = document.activeElement === c.input && !c.input.readOnly;
+  const nuevo = vacio ? '—' : adentro ? String(c.actual) : mostrar(c.campo, c.actual);
+  c.input.classList.toggle('sin', vacio);
+  if (c.input.value === nuevo) return;
+  c.input.value = nuevo;
+  if (adentro) c.input.select();
+}
+
+function ponerValor(campo, valor) {
+  campos[campo].actual = valor ?? null;
+  refrescarCampo(campos[campo]);
+}
+
+// Deja el casillero otra vez con lo que tiene el PLC
+function soltarCampo(c) {
+  c.editado = false;
+  if (escribiendoCampo !== c.campo) c.input.classList.remove('pendiente');
+  refrescarCampo(c);
+}
+
+function avisarAjuste(zona, texto, clase) {
+  resultado = { zona, texto, clase, hasta: Date.now() + 10000 };
+  pintarAjustes();
+}
+
+function quitarConfirmacion() {
+  pendiente = null;
+  $('confirmar').classList.remove('ver');
+}
+
+// Cancelar: además de sacar la pregunta, el casillero vuelve al valor del PLC
+function cerrarConfirmacion() {
+  const anterior = pendiente;
+  quitarConfirmacion();
+  if (anterior && anterior.tipo === 'ajuste') soltarCampo(campos[anterior.campo]);
+}
+
+// Un cambio por vez: si había otro sin confirmar, se descarta y se avisa
+function descartarOtro(campo) {
+  if (!pendiente || pendiente.campo === campo) return;
+  const otro = pendiente;
+  cerrarConfirmacion();
+  if (otro.tipo === 'ajuste') avisarAjuste(otro.zona, `El cambio de «${otro.nombre}» sin confirmar se descartó.`, 'mal');
+}
+
+// La confirmación aparece al lado de lo que se tocó
+function abrirConfirmacion(cambio, pregunta, irACancelar) {
+  resultado = null;
+  descartarOtro(cambio.campo);
+  pendiente = cambio;
+  abiertaEn = performance.now();
+  $(ZONAS_CONFIRMAR[cambio.zona]).appendChild($('confirmar'));
+  $('confirmarTexto').textContent = (hayEnsayo ? 'OJO: hay un ensayo en curso. ' : '') + pregunta;
+  $('confirmar').classList.add('ver');
+  if (irACancelar) $('btnCancelar').focus();    // un Enter de más cancela, no escribe
+  pintarAjustes();
+}
+
+function pintarNota(id, zona, texto) {
+  const vigente = resultado && resultado.zona === zona && Date.now() < resultado.hasta;
+  $(id).className = 'nota-ajuste' + (vigente ? ' ' + resultado.clase : '');
+  $(id).textContent = vigente ? resultado.texto : texto;
+}
+
+function pintarAjustes() {
+  Object.values(campos).forEach(c => {
+    const maximo = maximoDe(c.campo);
+    const esperaFin = ORDEN.includes(c.campo) && !ensayoParado;
+    // sin el valor actual a la vista no se deja cambiar
+    const activo = escritura.permitida && hayPlc && !enviando && !esperaFin && maximo !== null && c.actual !== null;
+    c.input.readOnly = !activo;
+    c.input.title = c.dir + (activo ? ` · tocá para cambiarlo (de 0 a ${mostrar(c.campo, maximo)})`
+      : escritura.permitida && maximo === null ? ' · falta definir su máximo' : '');
+    if (!activo && c.editado) {
+      if (pendiente && pendiente.campo === c.campo) quitarConfirmacion();
+      soltarCampo(c);
+    }
+  });
+
+  $('tiempoPh').hidden = !esPH;
+  botonesTiempo.forEach(b => { b.disabled = !(escritura.permitida && hayPlc && esPH && !enviando); });
+
+  if (pendiente && (!escritura.permitida || !hayPlc || (pendiente.tipo === 'tiempo' && !esPH) || (pendiente.zona === 'orden' && !ensayoParado))) cerrarConfirmacion();
+
+  $('pModo').textContent = escritura.permitida ? 'Puede fijar valores' : 'Solo lectura';
+  $('pModo').title = escritura.permitida ? 'Los valores con borde azul y los tiempos se escriben en el PLC' : 'La pantalla no le escribe nada al PLC';
+
+  const COMO = 'Tocá un valor, escribí el nuevo y apretá Enter. Pide confirmación antes de escribirlo en el PLC.';
+  const sinPermiso = escritura.motivo || '';
+  const sinMaximo = Object.values(campos).filter(c => maximoDe(c.campo) === null).map(c => c.nombre);
+  pintarNota('notaOrden', 'orden', (!escritura.permitida ? sinPermiso : hayEnsayo ? 'Con un ensayo en curso no se cambian la OP ni el caño.' : COMO)
+    + ' El legajo es solo para mostrarlo: no va al PLC.');
+  pintarNota('notaAjuste', 'presion', !escritura.permitida ? sinPermiso
+    : COMO + (sinMaximo.length ? ` Falta definir el máximo de: ${sinMaximo.join(', ')}.` : ''));
+  pintarNota('notaTiempo', 'tiempo', esPH && !escritura.permitida ? sinPermiso : '');
+}
+
+function pedirAjuste(c, irACancelar) {
+  if (c.input.readOnly) return;
+  const { campo, nombre } = c;
+  const zona = zonaDe(campo);
+  const escrito = c.input.value.trim();
+  const maximo = maximoDe(campo);
+  if (pendiente && pendiente.campo === campo) quitarConfirmacion();
+  if (escrito === '') return soltarCampo(c);
+  if (!/^\d{1,5}$/.test(escrito) || Number(escrito) > maximo) {
+    soltarCampo(c);
+    avisarAjuste(zona, `«${nombre}» tiene que ser un número entero entre 0 y ${mostrar(campo, maximo)}, sin puntos. No se cambió nada.`, 'mal');
+    return;
+  }
+  const valor = Number(escrito);
+  if (valor === c.actual) return soltarCampo(c);    // ya está así: no hay nada que cambiar
+  c.editado = true;
+  c.input.classList.add('pendiente');
+  abrirConfirmacion({ tipo: 'ajuste', zona, campo, nombre, valor },
+    `¿Cambiar «${nombre}» de ${mostrar(campo, c.actual)} a ${mostrar(campo, valor)}? Se escribe directo en el PLC.`, irACancelar);
+}
+
+function pedirTiempo(boton) {
+  const minutos = Number(boton.dataset.min);
+  abrirConfirmacion({ tipo: 'tiempo', zona: 'tiempo', minutos, nombre: `Tiempo de PH de ${minutos} min` },
+    `¿Fijar el tiempo del ensayo PH en ${minutos} min? Se escribe directo en el PLC.`, true);
+}
+
+async function escribirPendiente() {
+  if (!pendiente || enviando) return;
+  const cambio = pendiente;
+  const esTiempo = cambio.tipo === 'tiempo';
+  const c = esTiempo ? null : campos[cambio.campo];
+  // El casillero sigue mostrando el valor nuevo hasta que conteste el servidor
+  if (c) { escribiendoCampo = cambio.campo; c.editado = false; }
+  quitarConfirmacion();
+  enviando = true;
+  avisarAjuste(cambio.zona, `Escribiendo «${cambio.nombre}»…`, '');
+
+  const terminar = (mensaje, clase) => {
+    enviando = false;
+    escribiendoCampo = null;
+    if (c) soltarCampo(c);
+    avisarAjuste(cambio.zona, mensaje, clase);
+  };
+
+  try {
+    const r = await fetch(esTiempo ? '/api/bursting/tiempo' : '/api/bursting/ajuste', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(esTiempo ? { minutos: cambio.minutos } : { campo: cambio.campo, valor: cambio.valor })
+    });
+    if (r.status === 401) { window.location.href = '/'; return; }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      terminar(d.error || 'No se pudo hacer el cambio. Revisá el valor en la pantalla del PLC.', 'mal');
+    } else if (esTiempo) {
+      terminar(`${cambio.nombre} fijado en el PLC.`, 'ok');
+    } else {
+      c.actual = d.despues;
+      terminar(`«${cambio.nombre}» quedó en ${mostrar(cambio.campo, d.despues)} (antes ${mostrar(cambio.campo, d.antes)}).`, 'ok');
+    }
+  } catch (err) {
+    terminar('No se pudo confirmar el cambio. Revisá el valor en la pantalla del PLC.', 'mal');
+  }
+}
+
+Object.values(campos).forEach(c => {
+  let recienEntra = false;
+  c.input.addEventListener('focus', () => {
+    if (c.input.readOnly || c.editado) return;
+    recienEntra = true;
+    refrescarCampo(c);
+    c.input.select();               // lo que se escriba reemplaza al valor
+  });
+  // El mismo clic que da el foco no tiene que deshacer la selección
+  c.input.addEventListener('mouseup', e => { if (recienEntra) { e.preventDefault(); recienEntra = false; } });
+  c.input.addEventListener('input', () => {
+    c.editado = true;
+    c.input.classList.remove('pendiente', 'sin');
+    // Si cambia lo escrito, la pregunta que estaba abierta ya no corresponde
+    descartarOtro(c.campo);
+    quitarConfirmacion();
+  });
+  c.input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.repeat) { e.preventDefault(); pedirAjuste(c, true); }
+    if (e.key === 'Escape') {
+      if (pendiente && pendiente.campo === c.campo) quitarConfirmacion();
+      soltarCampo(c);
+      c.input.blur();
+    }
+  });
+  c.input.addEventListener('blur', () => {
+    recienEntra = false;
+    if (document.activeElement === c.input) return;     // se fue de la ventana, no del casillero
+    if (!c.editado) return refrescarCampo(c);
+    if (pendiente && pendiente.campo === c.campo) return;
+    // Salir con algo escrito también pregunta (el teclado numérico de algunos celulares no tiene Enter)
+    pedirAjuste(c, false);
+  });
+});
+botonesTiempo.forEach(b => b.addEventListener('click', () => pedirTiempo(b)));
+// Por si la pregunta apareció debajo del puntero en medio de un doble clic
+$('btnConfirmar').addEventListener('click', () => { if (performance.now() - abiertaEn >= 400) escribirPendiente(); });
+$('btnCancelar').addEventListener('click', cerrarConfirmacion);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarConfirmacion(); });
+
+// ---------- Legajo del operador ----------
+// Es solo para que se vea en la pantalla (por ejemplo en una captura): no va al PLC ni al servidor.
+// Se recuerda mientras la pestaña siga abierta.
+(function legajo() {
+  const campo = $('vLegajo');
+  const CLAVE = 'bursting-legajo';
+  let antes = '';
+  let recienEntra = false;
+  const guardar = () => { try { sessionStorage.setItem(CLAVE, campo.value); } catch { /* sin almacenamiento: solo queda en pantalla */ } };
+  try { campo.value = sessionStorage.getItem(CLAVE) || ''; } catch { /* idem */ }
+
+  campo.addEventListener('focus', () => { antes = campo.value; recienEntra = true; campo.select(); });
+  campo.addEventListener('mouseup', e => { if (recienEntra) { e.preventDefault(); recienEntra = false; } });
+  campo.addEventListener('input', guardar);
+  campo.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { campo.value = antes; guardar(); }
+    if (e.key === 'Enter' || e.key === 'Escape') campo.blur();
+  });
+})();
+
+// ---------- Consulta al servidor ----------
+
+function pintar(d) {
+
+  const hora = d.hora / 1000;
+  if (d.escritura) escritura = d.escritura;
+  hayPlc = d.plc.conectado;
+  hayEnsayo = d.ensayando === true;
+  ensayoParado = d.plc.conectado && d.ensayando === false;
+  esPH =d.plc.conectado && d.tipoEnsayo === 'ph';
+  // Resaltado: el tiempo que tiene hoy el PLC en MW1
+  botonesTiempo.forEach(b => b.classList.toggle('elegido', !!d.tiemposPh && d.tiempoPh === d.tiemposPh[b.dataset.min]));
+
+  if (!d.plc.conectado) {
+    pildora('pPlc', 'mal', 'PLC sin respuesta');
+    pildora('pEnsayo', '', 'Sin datos');
+    aviso(d.plc.error + '. Los valores aparecen apenas responda.');
+    ['lzEnsayando', 'lzAutomatico', 'lzAprobado', 'lzRechazado'].forEach(id => luz(id, null));
+    ponerValor('op', null); ponerValor('cano', null);
+    pintarPresion(null);
+    pintarEquipo(null, null, null, null);
+    agregarPunto(hora, null, false, null, null);
+    pintarAjustes();
+    return;
+  }
+
+  aviso(d.fallos.length ? 'El PLC responde, pero no se pudo leer: ' + d.fallos.map(f => NOMBRES_FALLO[f] || f).join(', ') + '.' : '');
+  pildora('pPlc', 'ok', 'PLC conectado');
+
+  if (d.ensayando === null) pildora('pEnsayo', '', 'Sin datos');
+  else if (d.ensayando) pildora('pEnsayo', 'activa', d.ensayo.enGracia ? 'Terminando el ensayo' : 'Ensayo en curso');
+  else pildora('pEnsayo', '', 'En espera');
+
+  luz('lzEnsayando', d.ensayando);
+  luz('lzAutomatico', d.automatico);
+  luz('lzAprobado', d.resultado ? d.resultado.aprobado : null);
+  luz('lzRechazado', d.resultado ? d.resultado.rechazado : null);
+
+  ponerValor('op', d.op);
+  ponerValor('cano', d.cano);
+  pintarPresion(d.presion);
+  pintarEquipo(d.consignas, d.estados, d.automatico, d.tipoEnsayo);
+
+  // Pico del ensayo en curso
+  const enCurso = d.ensayo.activo && d.ensayo.inicio;
+  // Con cada ensayo nuevo el pico arranca de cero
+  if (enCurso && d.ensayo.inicio !== picoDe) { pico = null; picoDe = d.ensayo.inicio; }
+  if (enCurso && d.ensayo.maximo !== null) pico = Math.max(pico === null ? 0 : pico, d.ensayo.maximo);
+  if (d.ensayo.activo && d.presion !== null) pico = Math.max(pico === null ? 0 : pico, d.presion);
+  numero('vPico', pico);
+
+  agregarPunto(hora, d.presion, d.ensayando, d.valvulas, d.rpmBomba);
+  pintarAjustes();
+}
+
+// Al abrir la pantalla en pleno ensayo, el gráfico arranca con lo que ya se tomó.
+function precargarCurva(d) {
+  if (!puntos.length && d.ensayo.activo && Array.isArray(d.ensayo.curva)) {
+    d.ensayo.curva.filter(([hora]) => hora < d.hora).slice(-PUNTOS_MAXIMOS)
+      .forEach(([hora, y]) => agregarPunto(hora / 1000, y, true, null, null));
+  }
+}
+
+async function consultar() {
+  if (consultando) return;
+  consultando = true;
+  try {
+    const r = await fetch('/api/bursting/estado' + (primeraVez ? '?curva=1' : ''), { cache: 'no-store' });
+    if (r.status === 401) { window.location.href = '/'; return; }
+    if (r.status === 403) { aviso('Tu usuario no tiene permiso para ver esta pantalla.'); return; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    if (primeraVez) { precargarCurva(d); primeraVez = false; }
+    pintar(d);
+    dibujar();
+  } catch (err) {
+    pildora('pPlc', 'mal', 'Sin conexión con el servidor');
+    pildora('pEnsayo', '', 'Sin datos');
+    aviso('No se pudo consultar al servidor. Se reintenta solo.');
+    hayPlc = false;
+    ensayoParado = false;
+    esPH = false;
+    pintarAjustes();
+  } finally {
+    consultando = false;
+    programar();
+  }
+}
+
+function programar() {
+  clearTimeout(temporizador);
+  if (!document.hidden) temporizador = setTimeout(consultar, PERIODO_MS);
+}
+
+// Con la pestaña oculta no se consulta (no hace falta cargar al PLC para nadie).
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearTimeout(temporizador);
+  else { clearTimeout(temporizador); consultar(); }
+});
+
+$('ventanas').addEventListener('click', e => {
+  const b = e.target.closest('button[data-seg]');
+  if (!b) return;
+  ventanaSeg = Number(b.dataset.seg);
+  document.querySelectorAll('#ventanas button').forEach(x => x.classList.toggle('elegido', x === b));
+  const era = pausado; pausado = false; dibujar(); pausado = era;
+});
+
+$('btnPausa').addEventListener('click', () => {
+  pausado = !pausado;
+  $('btnPausa').textContent = pausado ? '▶ Seguir' : '⏸ Pausar';
+  $('btnPausa').classList.toggle('elegido', pausado);
+  if (!pausado) dibujar();
+});
+
+dibujar();
+consultar();
+</script>
+</body>
+</html>

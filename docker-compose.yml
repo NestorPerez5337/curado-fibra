@@ -46,6 +46,9 @@ services:
       # igual en la base local y quedan pendientes de subir.
       ENSAYOS_SQL_USER: ${ENSAYOS_SQL_USER:-}
       ENSAYOS_SQL_PASSWORD: ${ENSAYOS_SQL_PASSWORD:-}
+      # Pantalla de Bursting: en el servidor es de SOLO LECTURA. El interruptor que permite escribir
+      # en el PLC (variable BURSTING_ESCRITURA) a propósito no se pasa al contenedor todavía:
+      # cargarla en Portainer no tiene efecto.
 
 volumes:
   datos_curado_fibra:

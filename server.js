@@ -3784,6 +3784,25 @@ require('./flujo/rutas')(app, { requierePermiso, requierePermisoPagina });
 require('./energia/rutas')(app, { requierePermiso, requierePermisoPagina });
 
 // ======================================================
+// PANTALLA DE BURSTING (código en ./bursting, permiso de devanadoras)
+// ======================================================
+// Escribe únicamente algunos valores (ver bursting/rutas.js). Lee el mismo PLC que el monitor del ensayo y le pide a este
+// si hay un ensayo en curso y desde cuándo.
+
+require('./bursting/rutas')(app, {
+    requierePermiso,
+    requierePermisoPagina,
+    requiereAdmin,
+    registrarLog,
+    crearClienteEnsayo,
+    ensayoEnVivo: () => ({
+        activo: ensayoActivo,
+        enGracia,
+        inicioMs: inicioEnsayoMs
+    })
+});
+
+// ======================================================
 // MONITOR DE VARIABLES (código en ./monitor, solo administradores)
 // ======================================================
 

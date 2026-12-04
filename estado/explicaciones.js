@@ -195,6 +195,26 @@ const REGLAS = [
     },
 
     {
+        id: 'bursting-ajuste-fallo',
+        area: 'Ensayo de Bursting',
+        patron: /^Pantalla de Bursting: no se pudo fijar «(\w+)» \(dirección (\d+)\)/,
+        explicar: m => ({
+            queSignifica: `Se quiso cambiar «${m[1]}» (dirección ${m[2]}) desde la pantalla de Bursting y no se pudo completar o confirmar el cambio.`,
+            queHacer: 'Revisar ese valor en la pantalla del PLC antes de seguir. El Registro de Cambios dice quién lo intentó.'
+        })
+    },
+
+    {
+        id: 'bursting-pantalla-direccion',
+        area: 'Ensayo de Bursting',
+        patron: /^Pantalla de Bursting: el PLC no dejó leer «(\w+)» \(dirección (\d+)\)/,
+        explicar: m => ({
+            queSignifica: `La pantalla de Bursting le pidió al PLC el dato «${m[1]}» (dirección ${m[2]}) y el PLC contestó que no puede darlo. Esa parte de la pantalla se muestra sin dato; el resto sigue funcionando y el registro de los ensayos no se ve afectado.`,
+            queHacer: 'Avisar a soporte: hay que revisar esa dirección contra la pantalla del PLC (están en bursting/rutas.js). Mientras tanto, usar la pantalla del PLC para ese dato.'
+        })
+    },
+
+    {
         id: 'ensayo-avance',
         area: 'Ensayo de Bursting',
         patron: /No se pudo (guardar el avance del ensayo en curso|preparar el guardado progresivo del ensayo|rescatar el ensayo que había quedado en curso|borrar el avance del ensayo en curso)|El avance del ensayo en curso estaba dañado/,
