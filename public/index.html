@@ -205,6 +205,7 @@
         // dependa de internet. Para usar otro, copiar su SVG y agregarlo a la lista.
         const ICONOS = {
             'adjustments-horizontal': '<path d="M14 6m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 6l8 0"/><path d="M16 6l4 0"/><path d="M8 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 12l2 0"/><path d="M10 12l10 0"/><path d="M17 18m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 18l11 0"/><path d="M19 18l1 0"/>',
+            'gauge': '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M13.41 10.59l2.59 -2.59"/><path d="M7 12a5 5 0 0 1 5 -5"/>',
             'clock-hour-4': '<path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 12l3 2"/><path d="M12 7v5"/>',
             'file-description': '<path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/><path d="M9 17h6"/><path d="M9 13h6"/>',
             'chart-line': '<path d="M4 19l16 0"/><path d="M4 15l4 -6l4 2l4 -5l4 4"/>',
@@ -230,6 +231,7 @@
         const MENU = [
             { seccion: 'Producción', color: '#3b9bff', items: [
                 { icono: 'adjustments-horizontal', titulo: 'Control de Devanadoras', permiso: 'devanadoras', accion: 'abrirDevanadoras' },
+                { icono: 'gauge', titulo: 'Ensayo de Bursting', permiso: 'devanadoras', url: '/bursting' },
                 { icono: 'clock-hour-4', titulo: 'Horómetros', permiso: 'horometros', url: '/horometros' }
             ] },
             { seccion: 'Ensayos', color: '#a78bfa', items: [
