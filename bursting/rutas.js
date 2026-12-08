@@ -44,7 +44,7 @@ const DIRECCIONES = {
     cano: 152,        // registro: número de caño
     estados: 300,     // registro MW300: bit 0 bomba, bit 4 parada de emergencia, bit 6 sensor de abajo, bit 7 sensor de arriba
     valvulas: 340,    // registro MW340: bit 4 válvula baja, bit 5 válvula sube
-    rpmBomba: 440,    // registro MW440: RPM de la bomba
+    rpmBomba: 440,    // registro MW440: RPM de la bomba, en la escala de ESCALA_RPM
     presion: 1006     // registro MW1006: PV (la presión)
 };
 
@@ -81,14 +81,18 @@ const ESPERA_SOLTAR_MS = 1000;    // entre intentos de volverlo a 0
 const PLAZO_SOLTAR_MS = 5000;     // pasado esto se avisa (se sigue intentando)
 const PLAZO_EFECTO_MS = 3000;     // cuánto se espera a que el PLC marque que empezó o terminó
 
-// Las RPM de carga y de prueba no están en el PLC en revoluciones sino en otra escala:
-// 10000 = 1500 RPM. Sale de la planta: con 6667 en MW142 y MW144 el programa anterior muestra
-// 1000 RPM. La pantalla y sus rutas trabajan siempre en RPM; se convierte al leer y al escribir.
+// Las RPM (de carga, de prueba y de la bomba) no están en el PLC en revoluciones sino en otra
+// escala: 10000 = 1500 RPM. Sale de la planta: con 6667 en MW142 y MW144 el programa anterior
+// muestra 1000 RPM. La pantalla y sus rutas trabajan siempre en RPM; se convierte al leer y al escribir.
 const ESCALA_RPM = {
     aPlc: rpm => Math.round(rpm * 10000 / 1500),
     dePlc: valor => Math.round(valor * 1500 / 10000)
 };
 const RPM_MAXIMAS = 1500;     // el 100 % de la escala
+
+// RPM de la bomba (MW440). En el historial se guarda como está en el PLC y se convierte al
+// mostrarla: así lo guardado de antes también se ve en RPM. Sin dato sigue siendo sin dato.
+const rpmBombaDe = valor => valor === null || valor === undefined ? null : ESCALA_RPM.dePlc(valor);
 
 // Los ÚNICOS registros que esta pantalla puede escribir, cada uno con su máximo. maximo: null =
 // falta definirlo y ese valor no se puede escribir. Los de presión usan el tope de la pantalla.
@@ -193,7 +197,7 @@ function muestraDe({ hora, conectado, datos }) {
         presion: d.presion ?? null,
         ensayando: d.ensayando === true ? 1 : d.ensayando === false ? 0 : null,
         valvulas: d.valvulas ? (d.valvulas.baja ? 1 : 0) + (d.valvulas.sube ? 2 : 0) : null,
-        rpm: d.rpmBomba ?? null,
+        rpm: d.rpmBomba ?? null,    // sin convertir: ver rpmBombaDe
         sp: d.consignas ? d.consignas.sp : null,
         op: d.op ?? null,
         cano: d.cano ?? null
@@ -411,7 +415,7 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
             consignas: lectura.conectado ? lectura.datos.consignas : null,
             estados: lectura.conectado ? lectura.datos.estados : null,
             valvulas: lectura.conectado ? lectura.datos.valvulas : null,
-            rpmBomba: lectura.conectado ? lectura.datos.rpmBomba : null,
+            rpmBomba: lectura.conectado ? rpmBombaDe(lectura.datos.rpmBomba) : null,
             ensayo: {
                 activo: vivo.activo,
                 enGracia: vivo.activo && vivo.enGracia,
@@ -454,7 +458,11 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
             return res.status(400).json({ error: 'Ese tramo no se puede pedir.' });
         }
 
-        return leyendoHistorial(res, () => historial.tramo(desde, hasta));
+        return leyendoHistorial(res, async () => {
+            const { primera, muestras } = await historial.tramo(desde, hasta);
+            // El quinto dato de cada muestra es la RPM de la bomba, guardada como está en el PLC
+            return { primera, muestras: muestras.map(m => m.with(4, rpmBombaDe(m[4]))) };
+        });
     });
 
     app.get('/api/bursting/ensayos', permiso, (req, res) =>
