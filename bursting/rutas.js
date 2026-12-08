@@ -18,10 +18,12 @@
 //   - una sola lectura a la vez, aunque haya varias pantallas abiertas;
 //   - la lectura se reutiliza por una fracción de segundo (CACHE_MS);
 //   - la pantalla deja de consultar cuando la pestaña no se está viendo;
-//   - mientras hay un ensayo en curso se lee una vez por segundo aunque no haya pantallas
-//     abiertas, para tener el pico y la curva de la presión (MW1006).
+//   - se lee alrededor de una vez por segundo SIEMPRE, haya o no pantallas abiertas, para
+//     guardar el historial del gráfico (historial.js) y tener el pico de la presión (MW1006).
+//     Las pantallas usan esa misma lectura: abrirlas no le suma pedidos al PLC.
 
 const path = require('path');
+const abrirHistorial = require('./historial');
 
 // Qué se lee del PLC. Convención: Mn = bobina n; MWn = registro n; MWn.b = bit b (0 = el menos
 // significativo) del registro n. ensayando, op y cano son las mismas direcciones que usa
@@ -99,6 +101,7 @@ const bit = (palabra, n) => !!((palabra >> n) & 1);
 const CACHE_MS = 900;
 const PLAZO_LECTURA_MS = 4000;
 const MUESTRAS_CURVA = 2000;      // algo más de 30 min, lo máximo que muestra el gráfico
+const TRAMO_MAXIMO_MS = 31 * 60 * 1000;    // lo más largo que se le puede pedir al historial de una vez
 
 // Librerías del gráfico servidas desde node_modules y no desde internet: las PCs de planta
 // pueden no tener salida a internet.
@@ -138,6 +141,21 @@ function exigir(valor) {
         throw { err: 'ModbusException', message: 'el PLC contestó con menos datos de los pedidos' };
     }
     return valor;
+}
+
+// Lo que va al historial de cada lectura. Sin comunicación queda todo vacío: el gráfico muestra el corte.
+function muestraDe({ hora, conectado, datos }) {
+    const d = conectado ? datos : {};
+    return {
+        hora,
+        presion: d.presion ?? null,
+        ensayando: d.ensayando === true ? 1 : d.ensayando === false ? 0 : null,
+        valvulas: d.valvulas ? (d.valvulas.baja ? 1 : 0) + (d.valvulas.sube ? 2 : 0) : null,
+        rpm: d.rpmBomba ?? null,
+        sp: d.consignas ? d.consignas.sp : null,
+        op: d.op ?? null,
+        cano: d.cano ?? null
+    };
 }
 
 module.exports = function montarBursting(app, { requierePermiso, requierePermisoPagina, requiereAdmin, registrarLog, crearClienteEnsayo, ensayoEnVivo }) {
@@ -258,6 +276,12 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
         return lectura;
     }
 
+    const historial = abrirHistorial();
+    const purgar = () => historial.purgar()
+        .catch(err => console.error('Error borrando lo viejo del historial de Bursting:', err.message));
+    purgar();
+    setInterval(purgar, 60 * 60 * 1000).unref();
+
     let ultima = null;
     let lecturaEnCurso = null;
 
@@ -289,15 +313,17 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
 
         if (!lecturaEnCurso) {
             lecturaEnCurso = hacerLectura()
-                .then(lectura => { ultima = lectura; anotar(lectura); return lectura; })
+                .then(lectura => { ultima = lectura; anotar(lectura); historial.guardar(muestraDe(lectura)); return lectura; })
                 .finally(() => { lecturaEnCurso = null; });
         }
 
         return lecturaEnCurso;
     }
 
-    // Durante un ensayo se lee aunque nadie esté mirando (leerPlc nunca falla).
-    setInterval(() => { if (ensayoEnVivo().activo) leerPlc(); }, 1000).unref();
+    // Se lee siempre, para el historial. Se llama seguido pero leerPlc solo va al PLC cuando la
+    // última lectura ya tiene CACHE_MS: así no se saltea ninguna si el PLC tarda en contestar.
+    // (leerPlc nunca falla.)
+    setInterval(leerPlc, 250).unref();
 
     app.get('/bursting', requierePermisoPagina('devanadoras'), (req, res) => {
         res.sendFile(path.join(__dirname, '..', 'protegido', 'bursting.html'));
@@ -358,6 +384,37 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
         res.set('Cache-Control', 'no-store');
         res.json(respuesta);
     });
+
+    // ---------- HISTORIAL (volver atrás en el gráfico) ----------
+
+    const leyendoHistorial = async (res, pedir) => {
+        try {
+            const datos = await pedir();
+            res.set('Cache-Control', 'no-store');
+            res.json(datos);
+        } catch (err) {
+            console.error('No se pudo leer el historial de Bursting:', err.message);
+            res.status(500).json({ error: 'No se pudo leer lo guardado.' });
+        }
+    };
+
+    // ?ultimos=segundos (hasta ahora, según el reloj del servidor) o ?desde=&hasta= (milisegundos)
+    app.get('/api/bursting/historial', permiso, (req, res) => {
+
+        const ahora = Date.now();
+        const ultimos = Number(req.query.ultimos);
+        const desde = ultimos > 0 ? ahora - ultimos * 1000 : Number(req.query.desde);
+        const hasta = ultimos > 0 ? ahora : Number(req.query.hasta);
+
+        if (!(Number.isFinite(desde) && Number.isFinite(hasta) && hasta > desde && hasta - desde <= TRAMO_MAXIMO_MS)) {
+            return res.status(400).json({ error: 'Ese tramo no se puede pedir.' });
+        }
+
+        return leyendoHistorial(res, () => historial.tramo(desde, hasta));
+    });
+
+    app.get('/api/bursting/ensayos', permiso, (req, res) =>
+        leyendoHistorial(res, async () => ({ ensayos: await historial.ensayos() })));
 
     // ---------- ESCRIBIR EN EL PLC ----------
     let escribiendo = false;

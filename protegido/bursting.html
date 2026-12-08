@@ -56,8 +56,8 @@ header h1{font-size:20px;margin:0;flex:1;min-width:180px}
 /* Luces */
 .luces{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .luces .luz:last-child:nth-child(odd){grid-column:1/-1}
-/* Los sensores van uno debajo del otro, como están en la máquina */
-.luces.sensores{grid-template-columns:1fr;margin-top:8px}
+/* Arriba y abajo como en la máquina: cada sensor a la izquierda y su válvula a la derecha (también en el celular) */
+.luces.sensores{grid-template-columns:1fr 1fr;margin-top:8px}
 .luz{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;background:var(--panel2);border:1px solid #2a2f37;font-size:13px}
 .luz i{flex:none;width:14px;height:14px;border-radius:50%;background:#3a414b;border:1px solid #4a525e}
 .luz.on i{background:var(--ok);border-color:#8cf5ae;box-shadow:0 0 10px var(--ok)}
@@ -131,6 +131,16 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .boton{background:var(--panel2);border:1px solid #333a44;border-radius:8px;padding:7px 12px;font-size:13px;cursor:pointer}
 .boton:hover,.segmento button:hover{border-color:var(--acento)}
 .boton.elegido{border-color:var(--aviso);color:var(--aviso)}
+/* Volver atrás en lo guardado */
+.campo{background:var(--panel2);border:1px solid #333a44;border-radius:8px;padding:6px 8px;color:var(--texto);color-scheme:dark;font-family:inherit;font-size:13px}
+.campo:hover{border-color:var(--acento)}
+#listaEnsayos{flex:1;min-width:180px;max-width:430px}
+.ir{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--tenue)}
+/* Bien visible: lo que muestra el gráfico no es lo que está pasando */
+.guardado{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:8px 11px;border-radius:8px;background:#2b2210;border:1px solid #6b4a10;color:#ffd878;font-size:13px;font-weight:bold}
+.guardado[hidden]{display:none}
+.guardado span{flex:1;min-width:180px;line-height:1.35}
+
 .lienzo{position:relative;height:clamp(340px,50vh,560px)}
 .vacio{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--tenue);font-size:15px;text-align:center;padding:20px;pointer-events:none}
 .series{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -138,6 +148,12 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .serie i{width:11px;height:11px;border-radius:3px;background:var(--color)}
 .serie.apagada{opacity:.5;border-style:dashed}
 .serie.apagada i{background:transparent;border:1px dashed var(--tenue)}
+/* Las referencias son botones: ocultan o muestran su línea */
+button.serie{cursor:pointer}
+button.serie:not(:disabled):hover{border-color:var(--acento)}
+button.serie:disabled{cursor:default}
+.serie[aria-pressed="false"]{opacity:.55;text-decoration:line-through}
+.serie[aria-pressed="false"] i{background:transparent;border:2px solid var(--color)}
 
 :focus-visible{outline:2px solid #fff;outline-offset:2px}
 
@@ -231,9 +247,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
         <div class="luz nd" id="lzAprobado"><i></i><span>Ensayo aprobado<br><em>M13</em></span></div>
         <div class="luz nd mala" id="lzRechazado"><i></i><span>Ensayo rechazado<br><em>M14</em></span></div>
       </div>
-      <div class="luces sensores" role="group" aria-label="Sensores">
+      <div class="luces sensores" role="group" aria-label="Sensores y válvulas">
         <div class="luz nd" id="lzSensorArriba"><i></i><span>Sensor de arriba<br><em>MW300.7</em></span></div>
+        <div class="luz nd" id="lzValvulaSube" data-si="activada" data-no="apagada"><i></i><span>Válvula sube<br><em>MW340.5</em></span></div>
         <div class="luz nd" id="lzSensorAbajo"><i></i><span>Sensor de abajo<br><em>MW300.6</em></span></div>
+        <div class="luz nd" id="lzValvulaBaja" data-si="activada" data-no="apagada"><i></i><span>Válvula baja<br><em>MW340.4</em></span></div>
       </div>
       <div style="margin-top:10px">
         <div class="fila"><span>Bomba</span><b class="num sin" id="vBomba" title="MW300.0">—</b></div>
@@ -258,19 +276,28 @@ button:disabled{opacity:.5;cursor:not-allowed}
         </div>
         <button type="button" class="boton" id="btnPausa" title="Congela el gráfico para mirarlo; los datos siguen llegando">⏸ Pausar</button>
       </div>
+      <div class="barra">
+        <button type="button" class="boton" id="btnAntes" title="Ir hacia atrás" aria-label="Ir hacia atrás">◀</button>
+        <button type="button" class="boton" id="btnDespues" title="Ir hacia adelante" aria-label="Ir hacia adelante" disabled>▶</button>
+        <select class="campo" id="listaEnsayos" aria-label="Ensayos guardados"><option value="">Ensayos guardados…</option></select>
+        <label class="ir">Ir a <input type="datetime-local" class="campo" id="irA"></label>
+      </div>
+      <div class="guardado" id="guardado" role="status" hidden>
+        <span id="guardadoTexto"></span>
+        <button type="button" class="boton" id="btnVivo">Volver a en vivo</button>
+      </div>
       <div class="lienzo">
         <canvas id="grafico"></canvas>
         <div class="vacio" id="vacio">Esperando datos del PLC…</div>
       </div>
-      <div class="series">
-        <span class="serie" style="--color:#3b9bff" title="MW1006"><i></i>Presión de prueba</span>
-        <span class="serie apagada" style="--color:#2ee66b" title="Todavía no conectado al PLC"><i></i>Bomba en marcha</span>
-        <span class="serie" style="--color:#c98500" title="MW340.4"><i></i>Válvula baja</span>
-        <span class="serie" style="--color:#d55181" title="MW340.5"><i></i>Válvula sube</span>
-        <span class="serie" style="--color:#199e70" title="MW440"><i></i>RPM bomba</span>
-        <span class="serie apagada" title="Todavía no conectado al PLC"><i></i>Consigna PID</span>
+      <div class="series" id="series">
+        <button type="button" class="serie" data-serie="0" aria-pressed="true" style="--color:#3b9bff" title="MW1006"><i></i>Presión de prueba</button>
+        <button type="button" class="serie apagada" id="chipSp" data-serie="sp" aria-pressed="true" style="--color:#e9edf2" title="MW140" disabled><i></i>SP (presión a alcanzar)</button>
+        <button type="button" class="serie" data-serie="1" aria-pressed="true" style="--color:#c98500" title="MW340.4"><i></i>Válvula baja</button>
+        <button type="button" class="serie" data-serie="2" aria-pressed="true" style="--color:#d55181" title="MW340.5"><i></i>Válvula sube</button>
+        <button type="button" class="serie" data-serie="3" aria-pressed="true" style="--color:#199e70" title="MW440"><i></i>RPM bomba</button>
       </div>
-      <div class="chica tenue" style="margin-top:10px">Zona sombreada: ensayo en curso. Corte en la línea: el PLC no respondió. Debajo de la presión: RPM de la bomba y válvulas (línea alta = activada), leídas una vez por segundo. Los ensayos completos están en el Visor de Ensayos.</div>
+      <div class="chica tenue" style="margin-top:10px">Tocá una referencia para ocultar su línea, y de nuevo para mostrarla. Franja blanca: el SP, la presión a la que tiene que llegar el ensayo (su alto no es una tolerancia); la escala llega 500 PSI por encima y crece si la presión pasa ese tope. Zona sombreada: ensayo en curso. Corte en la línea: no hay datos (el PLC no respondió o el programa no estaba andando). Debajo de la presión: RPM de la bomba y válvulas (línea alta = activada), leídas una vez por segundo. Con ◀ ▶, «Ensayos guardados» o «Ir a» se ve lo de los últimos 31 días; cuando empieza un ensayo el gráfico vuelve solo a en vivo. Los ensayos completos están en el Visor de Ensayos.</div>
     </section>
 
     <section class="tarjeta">
@@ -311,7 +338,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 const $ = id => document.getElementById(id);
 
 const ESCALA_MAXIMA = 10000;        // PSI: tope de la barra de presión (la pantalla del PLC llega a 10.000)
-const PUNTOS_MAXIMOS = 1800;        // 30 min a una lectura por segundo
+const PUNTOS_MAXIMOS = 2200;        // algo más de 30 min a una lectura por segundo
 const PERIODO_MS = 1000;
 
 const fmt = n => Number(n).toLocaleString('es-AR');
@@ -322,6 +349,14 @@ const puntos = [];                  // { x: segundos, y: presión | null, e: hay
 const valvulaBaja = [];
 const valvulaSube = [];
 const rpmBomba = [];                // también a la par de «puntos»
+const vivo = { puntos, baja: valvulaBaja, sube: valvulaSube, rpm: rpmBomba };
+const VENTANAS = [60, 300, 600, 1800];
+const SALTO_SEG = 5;                // más de esto entre dos muestras guardadas = no se estaba guardando
+let destino = null;                 // viendo lo guardado: hora (s) en que termina el tramo; null = en vivo
+let pedido = 0;                     // para descartar respuestas de un tramo que ya no se quiere
+let primera = null;                 // hora (s) de lo más viejo que hay guardado
+let ensayos = [];                   // los ensayos del historial, para elegir uno
+let ensayandoAntes = null;
 const RENGLON = { baja: { apagada: 0.2, activa: 0.9 }, sube: { apagada: 1.4, activa: 2.1 } };
 const NOMBRES_FALLO = {
   ensayando: 'ensayo en curso', resultado: 'ensayo aprobado y rechazado', automatico: 'automático', op: 'OP', cano: 'caño', presion: 'PV', tipoEnsayo: 'tipo de ensayo', tiempoPh: 'tiempo de PH',
@@ -334,6 +369,11 @@ let consultando = false;
 let primeraVez = true;
 let pico = null;                    // máxima presión vista del ensayo en curso (o del último)
 let picoDe = null;                  // hora de inicio del ensayo al que corresponde ese pico
+const MARGEN_SP = 500;              // PSI que la escala del gráfico deja por encima del SP
+let spLeido = null;                 // último SP que informó el PLC (MW140): la presión a la que hay que llegar
+let spAlDia = false;                // false = la última lectura falló y se sigue usando el anterior
+let franja = null;                  // el SP que está dibujado en el gráfico: { sp, alDia } o null
+let spOculto = false;               // franja del SP ocultada desde su referencia
 
 // ---------- Estado de las lucecitas, pastillas y datos ----------
 
@@ -353,7 +393,7 @@ function luz(id, valor) {
     em.textContent = el.dataset.cod + ' · sin dato';
   } else {
     if (valor) el.classList.add('on');
-    em.textContent = el.dataset.cod + (valor ? ' · activo' : ' · apagado');
+    em.textContent = el.dataset.cod + ' · ' + (valor ? el.dataset.si || 'activo' : el.dataset.no || 'apagado');
   }
 }
 
@@ -375,13 +415,15 @@ function texto(id, valor) {
   $(id).classList.toggle('sin', vacio);
 }
 
-// Números y estados que salen de MW140-MW148, MW300 y M119. Sin dato, todo queda en «—».
-function pintarEquipo(consignas, estados, automatico, tipoEnsayo) {
+// Números y estados que salen de MW140-MW148, MW300, MW340 y M119. Sin dato, todo queda en «—».
+function pintarEquipo(consignas, estados, automatico, tipoEnsayo, valvulas) {
   const c = consignas || {};
   numero('vPresionEnsayo', c.presionEnsayo);
   numero('vPresionDiseno', c.presionDiseno);
   numero('vTiempo', c.tiempoEnsayo);
   ponerValor('sp', c.sp);
+  spAlDia = typeof c.sp === 'number';
+  if (spAlDia) spLeido = c.sp;
   ponerValor('limiteCarga', c.limiteCarga);
   ponerValor('rpmCarga', c.rpmCarga);
   ponerValor('rpmPrueba', c.rpmPrueba);
@@ -390,6 +432,8 @@ function pintarEquipo(consignas, estados, automatico, tipoEnsayo) {
   texto('vEmergencia', estados ? 'Señal en ' + (estados.paradaEmergencia ? '1' : '0') : null);
   luz('lzSensorArriba', estados ? estados.sensorArriba : null);
   luz('lzSensorAbajo', estados ? estados.sensorAbajo : null);
+  luz('lzValvulaSube', valvulas ? valvulas.sube : null);
+  luz('lzValvulaBaja', valvulas ? valvulas.baja : null);
   $('bAutomatico').classList.toggle('elegido', automatico === true);
   $('bManual').classList.toggle('elegido', automatico === false);
   $('bBursting').classList.toggle('elegido', tipoEnsayo === 'bursting');
@@ -432,11 +476,48 @@ const bandaEnsayo = {
       ctx.fillRect(a, chartArea.top, Math.max(b - a, 1), chartArea.height);
       desde = null;
     };
-    for (const p of puntos) {
+    const lista = chart.data.datasets[0].data;     // en vivo o el tramo guardado
+    for (const p of lista) {
       if (p.e && desde === null) desde = p.x;
       if (!p.e && desde !== null) cerrar(p.x);
     }
-    if (desde !== null) cerrar(puntos[puntos.length - 1].x);
+    if (desde !== null) cerrar(lista[lista.length - 1].x);
+    ctx.restore();
+  }
+};
+
+// Franja a la altura del SP, con el valor escrito. Su alto es fijo en pantalla: no es una tolerancia.
+// La franja y la línea van debajo de los datos, para que la presión medida nunca quede tapada.
+const franjaSp = {
+  id: 'franjaSp',
+  beforeDatasetsDraw(chart) {
+    const { ctx, chartArea, scales } = chart;
+    if (!franja || spOculto || !chartArea) return;
+    const y = scales.y.getPixelForValue(franja.sp);
+    ctx.save();
+    ctx.fillStyle = 'rgba(233,237,242,.18)';
+    ctx.fillRect(chartArea.left, y - 6, chartArea.width, 12);
+    ctx.strokeStyle = '#e9edf2';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([8, 5]);
+    ctx.beginPath(); ctx.moveTo(chartArea.left, y); ctx.lineTo(chartArea.right, y); ctx.stroke();
+    ctx.restore();
+  },
+  afterDatasetsDraw(chart) {
+    const { ctx, chartArea, scales } = chart;
+    if (!franja || spOculto || !chartArea) return;
+    const y = scales.y.getPixelForValue(franja.sp);
+    const cartel = `SP ${fmt(franja.sp)} PSI` + (franja.alDia ? '' : ' (última lectura)');
+    ctx.save();
+    ctx.font = 'bold 12px Arial, Helvetica, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    let arriba = y + 6;                                     // colgado de la franja
+    if (arriba + 18 > scales.y.bottom) arriba = y - 24;     // con un SP muy bajo no entra: va encima
+    ctx.fillStyle = '#e9edf2';
+    ctx.fillRect(chartArea.left + 8, arriba, ctx.measureText(cartel).width + 14, 18);
+    ctx.fillStyle = '#101215';
+    ctx.fillText(cartel, chartArea.left + 15, arriba + 9.5);
     ctx.restore();
   }
 };
@@ -457,6 +538,12 @@ const cruz = {
 };
 
 const horaDe = seg => new Date(seg * 1000).toLocaleTimeString('es-AR', { hour12: false });
+// «lunes 07/12»
+const diaDe = seg => {
+  const f = new Date(seg * 1000);
+  const dos = n => String(n).padStart(2, '0');
+  return `${f.toLocaleDateString('es-AR', { weekday: 'long' })} ${dos(f.getDate())}/${dos(f.getMonth() + 1)}`;
+};
 
 // Cada cuántos segundos va una marca del eje de tiempo, según la ventana que se muestra
 const PASO_MARCAS = { 60: 10, 300: 60, 600: 120, 1800: 300 };
@@ -469,7 +556,7 @@ const senal = (label, data, color) => ({
 
 const chart = new Chart($('grafico'), {
   type: 'line',
-  plugins: [bandaEnsayo, cruz],
+  plugins: [bandaEnsayo, franjaSp, cruz],
   data: {
     datasets: [{
       label: 'Presión de prueba',
@@ -526,7 +613,8 @@ const chart = new Chart($('grafico'), {
           for (let v = Math.ceil(escala.min / paso) * paso; v <= escala.max; v += paso) marcas.push({ value: v });
           escala.ticks = marcas;
         },
-        ticks: { color: '#aab3bf', callback: v => horaDe(v), maxRotation: 0 },
+        // De 5 min para arriba las marcas caen en minutos justos: sin segundos no se enciman
+        ticks: { color: '#aab3bf', callback: v => ventanaSeg >= 300 ? horaDe(v).slice(0, 5) : horaDe(v), maxRotation: 0 },
         grid: { color: '#262b33' }
       },
       y: {
@@ -572,12 +660,31 @@ const chart = new Chart($('grafico'), {
   }
 });
 
-function dibujar() {
-  if (pausado) return;
-  const ahora = puntos.length ? puntos[puntos.length - 1].x : Date.now() / 1000;
-  chart.options.scales.x.min = ahora - ventanaSeg;
-  chart.options.scales.x.max = ahora;
+// Escala de presión según el SP: llega hasta SP + 500. Si la presión a la vista pasa ese tope,
+// crece de a 500 para que ningún valor quede fuera del gráfico.
+function topeEscala(lista, desde, sp) {
+  let maxima = 0;
+  for (const p of lista) if (p.x >= desde && p.y > maxima) maxima = p.y;
+  const tope = sp + MARGEN_SP;
+  return maxima <= tope ? tope : Math.ceil((maxima + 1) / MARGEN_SP) * MARGEN_SP;
+}
+
+function mostrarEnGrafico(lista, hasta, sp, alDia) {
+  chart.options.scales.x.min = hasta - ventanaSeg;
+  chart.options.scales.x.max = hasta;
+  // Con el SP en 0 (o sin haberlo leído nunca) no hay presión pedida: la escala se ajusta sola
+  franja = sp > 0 ? { sp, alDia } : null;
+  chart.options.scales.y.max = franja ? topeEscala(lista, hasta - ventanaSeg, franja.sp) : undefined;
+  $('chipSp').classList.toggle('apagada', !franja);
+  $('chipSp').disabled = !franja;
   chart.update('none');
+}
+
+// El gráfico en vivo. Viendo lo guardado no se toca: lo vivo se sigue juntando para cuando se vuelva.
+function dibujar() {
+  if (destino !== null || pausado) return;
+  mostrarEnGrafico(puntos, puntos.length ? puntos[puntos.length - 1].x : Date.now() / 1000, spLeido, spAlDia);
+  $('vacio').textContent = 'Esperando datos del PLC…';
   $('vacio').style.display = puntos.length ? 'none' : 'flex';
 }
 
@@ -586,17 +693,146 @@ function puntoSenal(seg, renglon, valor) {
   return { x: seg, y: hay ? (valor ? renglon.activa : renglon.apagada) : null, v: hay ? valor : null };
 }
 
-function agregarPunto(seg, presion, ensayando, valvulas, rpm) {
-  const ultimo = puntos[puntos.length - 1];
+function agregarPunto(seg, presion, ensayando, valvulas, rpm, series = vivo) {
+  const ultimo = series.puntos[series.puntos.length - 1];
   if (ultimo && seg <= ultimo.x) return;      // lectura repetida o fuera de orden
-  puntos.push({ x: seg, y: presion, e: !!ensayando });
-  valvulaBaja.push(puntoSenal(seg, RENGLON.baja, valvulas ? valvulas.baja : null));
-  valvulaSube.push(puntoSenal(seg, RENGLON.sube, valvulas ? valvulas.sube : null));
-  rpmBomba.push({ x: seg, y: rpm === undefined ? null : rpm });
-  if (puntos.length > PUNTOS_MAXIMOS) {
-    const sobran = puntos.length - PUNTOS_MAXIMOS;
-    [puntos, valvulaBaja, valvulaSube, rpmBomba].forEach(serie => serie.splice(0, sobran));
+  series.puntos.push({ x: seg, y: presion, e: !!ensayando });
+  series.baja.push(puntoSenal(seg, RENGLON.baja, valvulas ? valvulas.baja : null));
+  series.sube.push(puntoSenal(seg, RENGLON.sube, valvulas ? valvulas.sube : null));
+  series.rpm.push({ x: seg, y: rpm === undefined ? null : rpm });
+  if (series.puntos.length > PUNTOS_MAXIMOS) {
+    const sobran = series.puntos.length - PUNTOS_MAXIMOS;
+    [series.puntos, series.baja, series.sube, series.rpm].forEach(s => s.splice(0, sobran));
   }
+}
+
+// ---------- Volver atrás: lo guardado en el servidor ----------
+
+// Muestras guardadas ([hora ms, presión, ensayando, válvulas, rpm, sp]) a las líneas del gráfico.
+// Donde faltan muestras (el programa no estaba andando) la línea se corta.
+function seriesDe(muestras) {
+  const series = { puntos: [], baja: [], sube: [], rpm: [], sp: null };
+  let anterior = null, spDeEnsayo = null, spUltimo = null;
+  for (const [hora, presion, ensayando, valvulas, rpm, sp] of muestras) {
+    const seg = hora / 1000;
+    if (anterior !== null && seg - anterior > SALTO_SEG) agregarPunto(anterior + 1, null, false, null, null, series);
+    agregarPunto(seg, presion, ensayando === 1, valvulas === null ? null : { baja: !!(valvulas & 1), sube: !!(valvulas & 2) }, rpm, series);
+    if (sp !== null) { spUltimo = sp; if (ensayando === 1) spDeEnsayo = sp; }
+    anterior = seg;
+  }
+  series.sp = spDeEnsayo ?? spUltimo;       // el SP que se ve es el que había durante el ensayo
+  return series;
+}
+
+async function pedirHistorial(consulta, senal) {
+  const r = await fetch('/api/bursting/historial?' + consulta, { cache: 'no-store', signal: senal });
+  if (r.status === 401) window.location.href = '/';
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+function usarSeries(series) {
+  [series.puntos, series.baja, series.sube, series.rpm].forEach((datos, i) => { chart.data.datasets[i].data = datos; });
+}
+
+function elegirVentana(seg) {
+  ventanaSeg = seg;
+  document.querySelectorAll('#ventanas button').forEach(b => b.classList.toggle('elegido', Number(b.dataset.seg) === seg));
+}
+
+function pintarBotonesAtras() {
+  const viendo = destino !== null;
+  $('guardado').hidden = !viendo;
+  $('btnDespues').disabled = !viendo;
+  $('btnPausa').disabled = viendo;
+  $('btnAntes').disabled = viendo && primera !== null && destino - ventanaSeg <= primera;
+}
+
+async function verTramo(hasta) {
+  destino = Math.min(hasta, puntos.length ? puntos[puntos.length - 1].x : Date.now() / 1000);
+  const numero = ++pedido;
+  const fin = destino, desde = destino - ventanaSeg;
+  const cuando = `${diaDe(desde)}, de ${horaDe(desde)} a ${horaDe(fin)}`;
+  pintarBotonesAtras();
+  $('guardadoTexto').textContent = 'Buscando lo guardado…';
+  try {
+    const d = await pedirHistorial(`desde=${Math.round(desde * 1000)}&hasta=${Math.round(fin * 1000)}`);
+    if (numero !== pedido) return;
+    primera = d.primera === null ? null : d.primera / 1000;
+    const series = seriesDe(d.muestras);
+    usarSeries(series);
+    mostrarEnGrafico(series.puntos, fin, series.sp, true);
+    $('guardadoTexto').textContent = `Datos guardados (no es lo que está pasando): ${cuando}`;
+    $('vacio').textContent = 'No hay nada guardado en ese horario.';
+    $('vacio').style.display = series.puntos.length ? 'none' : 'flex';
+    pintarBotonesAtras();
+  } catch {
+    if (numero !== pedido) return;
+    const nada = seriesDe([]);
+    usarSeries(nada);
+    mostrarEnGrafico(nada.puntos, fin, null, true);
+    $('guardadoTexto').textContent = 'No se pudo leer lo guardado. Probá de nuevo.';
+    $('vacio').style.display = 'none';
+  }
+}
+
+function volverEnVivo() {
+  if (destino === null) return;
+  destino = null;
+  pedido++;
+  pausado = false;
+  $('btnPausa').textContent = '⏸ Pausar';
+  $('btnPausa').classList.remove('elegido');
+  $('listaEnsayos').value = '';
+  $('irA').value = '';
+  usarSeries(vivo);
+  pintarBotonesAtras();
+  dibujar();
+}
+
+// Al abrir la pantalla, el gráfico en vivo arranca con la última media hora guardada.
+async function precargarVivo() {
+  const corte = new AbortController();
+  const plazo = setTimeout(() => corte.abort(), 5000);     // si tarda, lo vivo no espera más
+  try {
+    const d = await pedirHistorial('ultimos=1800', corte.signal);
+    primera = d.primera === null ? null : d.primera / 1000;
+    const antes = seriesDe(d.muestras);
+    const desdeVivo = puntos.length ? puntos[0].x : Infinity;
+    const cuantos = antes.puntos.filter(p => p.x < desdeVivo).length;
+    for (const clave of ['puntos', 'baja', 'sube', 'rpm']) vivo[clave].unshift(...antes[clave].slice(0, cuantos));
+  } catch {
+    // sin historial el gráfico arranca desde ahora
+  } finally {
+    clearTimeout(plazo);
+  }
+}
+
+async function cargarEnsayos() {
+  const lista = $('listaEnsayos');
+  if (document.activeElement === lista) return;     // no cambiarle las opciones mientras elige
+  try {
+    const r = await fetch('/api/bursting/ensayos', { cache: 'no-store' });
+    if (!r.ok) return;
+    ensayos = (await r.json()).ensayos;
+  } catch {
+    return;
+  }
+  if (document.activeElement === lista) return;
+  const elegido = lista.value;
+  lista.replaceChildren(new Option(ensayos.length ? `Ensayos guardados (${ensayos.length})…` : 'Todavía no hay ensayos guardados', ''));
+  let grupo = null;
+  for (const e of ensayos) {
+    const dia = diaDe(e.desde / 1000);
+    if (!grupo || grupo.label !== dia) {
+      grupo = document.createElement('optgroup');
+      grupo.label = dia;
+      lista.appendChild(grupo);
+    }
+    grupo.appendChild(new Option(`${horaDe(e.desde / 1000)} · OP ${e.op ?? '—'} · caño ${e.cano ?? '—'} · máx. ${e.maxima === null ? '—' : fmt(e.maxima)} PSI`, e.desde));
+  }
+  lista.value = elegido;
+  if (lista.selectedIndex < 0) lista.selectedIndex = 0;
 }
 
 // ---------- Cambiar valores (ESCRIBEN EN EL PLC) ----------
@@ -890,6 +1126,11 @@ function pintar(d) {
     return;
   }
 
+  // Si arranca un ensayo mientras se mira lo guardado, el gráfico vuelve solo a lo que está pasando
+  if (d.ensayando === true && ensayandoAntes === false) volverEnVivo();
+  if (d.ensayando === false && ensayandoAntes === true) setTimeout(cargarEnsayos, 2000);
+  if (d.ensayando !== null) ensayandoAntes = d.ensayando;
+
   aviso(d.fallos.length ? 'El PLC responde, pero no se pudo leer: ' + d.fallos.map(f => NOMBRES_FALLO[f] || f).join(', ') + '.' : '');
   pildora('pPlc', 'ok', 'PLC conectado');
 
@@ -905,7 +1146,7 @@ function pintar(d) {
   ponerValor('op', d.op);
   ponerValor('cano', d.cano);
   pintarPresion(d.presion);
-  pintarEquipo(d.consignas, d.estados, d.automatico, d.tipoEnsayo);
+  pintarEquipo(d.consignas, d.estados, d.automatico, d.tipoEnsayo, d.valvulas);
 
   // Pico del ensayo en curso
   const enCurso = d.ensayo.activo && d.ensayo.inicio;
@@ -967,9 +1208,54 @@ document.addEventListener('visibilitychange', () => {
 $('ventanas').addEventListener('click', e => {
   const b = e.target.closest('button[data-seg]');
   if (!b) return;
-  ventanaSeg = Number(b.dataset.seg);
-  document.querySelectorAll('#ventanas button').forEach(x => x.classList.toggle('elegido', x === b));
+  const anterior = ventanaSeg;
+  elegirVentana(Number(b.dataset.seg));
+  if (destino !== null) return verTramo(destino - anterior / 2 + ventanaSeg / 2);   // mismo centro
   const era = pausado; pausado = false; dibujar(); pausado = era;
+});
+
+// Atrás y adelante avanzan de a media ventana, desde lo que se está viendo
+$('btnAntes').addEventListener('click', () => verTramo((destino ?? chart.options.scales.x.max) - ventanaSeg / 2));
+$('btnDespues').addEventListener('click', () => {
+  if (destino === null) return;
+  const hasta = destino + ventanaSeg / 2;
+  if (puntos.length && hasta >= puntos[puntos.length - 1].x) volverEnVivo();
+  else verTramo(hasta);
+});
+$('btnVivo').addEventListener('click', volverEnVivo);
+$('listaEnsayos').addEventListener('change', e => {
+  const ensayo = ensayos.find(x => String(x.desde) === e.target.value);
+  e.target.blur();
+  if (!ensayo) return;
+  // La ventana más chica en la que entra entero, empezando un poco antes
+  const dura = (ensayo.hasta - ensayo.desde) / 1000;
+  elegirVentana(VENTANAS.find(v => v >= dura + 30) || VENTANAS[VENTANAS.length - 1]);
+  verTramo(ensayo.desde / 1000 - 10 + ventanaSeg);
+});
+$('irA').addEventListener('change', e => {
+  const seg = new Date(e.target.value).getTime() / 1000;
+  if (Number.isFinite(seg)) verTramo(seg + ventanaSeg);     // el tramo que empieza a esa hora
+});
+
+// Un sector sin ninguna línea a la vista se saca, y la presión gana ese lugar.
+// (Peso casi nulo y no cero: con cero, Chart.js le daría todo el alto.)
+function sector(eje, ver, peso) {
+  const opciones = chart.options.scales[eje];
+  opciones.display = ver;
+  opciones.stackWeight = ver ? peso : 0.001;
+}
+
+// Tocar una referencia oculta su línea; tocarla de nuevo la muestra. Al recargar vuelven todas.
+$('series').addEventListener('click', e => {
+  const b = e.target.closest('button[data-serie]');
+  if (!b) return;
+  const ver = b.getAttribute('aria-pressed') !== 'true';
+  b.setAttribute('aria-pressed', ver);
+  if (b.dataset.serie === 'sp') spOculto = !ver;
+  else chart.setDatasetVisibility(Number(b.dataset.serie), ver);
+  sector('rpm', chart.isDatasetVisible(3), 1.4);
+  sector('senales', chart.isDatasetVisible(1) || chart.isDatasetVisible(2), 1);
+  chart.update('none');         // sin mover la ventana de tiempo: funciona también en pausa
 });
 
 $('btnPausa').addEventListener('click', () => {
@@ -980,7 +1266,9 @@ $('btnPausa').addEventListener('click', () => {
 });
 
 dibujar();
-consultar();
+precargarVivo().then(() => { dibujar(); consultar(); });
+cargarEnsayos();
+setInterval(() => { if (!document.hidden) cargarEnsayos(); }, 60000);
 </script>
 </body>
 </html>

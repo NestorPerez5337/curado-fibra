@@ -205,6 +205,16 @@ const REGLAS = [
     },
 
     {
+        id: 'bursting-historial',
+        area: 'Ensayo de Bursting',
+        patron: /historial de Bursting/,
+        explicar: () => ({
+            queSignifica: 'No se pudo guardar o leer el historial del gráfico de Bursting (data/bursting.db). La pantalla sigue funcionando en vivo y los ensayos se registran igual; lo que puede faltar es volver atrás en el gráfico.',
+            queHacer: 'Revisar el espacio libre en disco en este panel y, si sigue, avisar a soporte.'
+        })
+    },
+
+    {
         id: 'bursting-pantalla-direccion',
         area: 'Ensayo de Bursting',
         patron: /^Pantalla de Bursting: el PLC no dejó leer «(\w+)» \(dirección (\d+)\)/,
