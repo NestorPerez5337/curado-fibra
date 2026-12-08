@@ -46,6 +46,14 @@ services:
       # igual en la base local y quedan pendientes de subir.
       ENSAYOS_SQL_USER: ${ENSAYOS_SQL_USER:-}
       ENSAYOS_SQL_PASSWORD: ${ENSAYOS_SQL_PASSWORD:-}
+      # RN (base de producción de la empresa, solo lectura): la pantalla de Bursting busca ahí la
+      # presión de diseño de la OP. Usuario y contraseña NO van acá: se cargan en Portainer ->
+      # Stacks -> curado-fibra -> Environment variables (RN_SQL_USER, RN_SQL_PASSWORD). Sin
+      # ellas la pantalla funciona igual y avisa que falta configurar RN.
+      RN_SQL_SERVER: ${RN_SQL_SERVER:-10.106.100.15}
+      RN_SQL_DATABASE: ${RN_SQL_DATABASE:-RN}
+      RN_SQL_USER: ${RN_SQL_USER:-}
+      RN_SQL_PASSWORD: ${RN_SQL_PASSWORD:-}
       # Pantalla de Bursting: en el servidor es de SOLO LECTURA. El interruptor que permite escribir
       # en el PLC (variable BURSTING_ESCRITURA) a propósito no se pasa al contenedor todavía:
       # cargarla en Portainer no tiene efecto.

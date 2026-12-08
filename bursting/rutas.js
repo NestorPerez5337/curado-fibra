@@ -24,6 +24,7 @@
 
 const path = require('path');
 const abrirHistorial = require('./historial');
+const rn = require('./rn');
 
 // Qué se lee del PLC. Convención: Mn = bobina n; MWn = registro n; MWn.b = bit b (0 = el menos
 // significativo) del registro n. ensayando, op y cano son las mismas direcciones que usa
@@ -61,7 +62,8 @@ const CONSIGNAS = {
 // COMANDOS: direcciones anotadas, SIN USAR (esta pantalla no le escribe nada al PLC).
 //   Inicio de ensayo M102 · Paro de ensayo M117 · Automático/Manual M119 (una sola bobina)
 //   Ensayo Bursting / Ensayo PH: MW0.0 (0 = Bursting, 1 = PH)
-//   Buscar datos: sin dirección
+// El botón «Buscar datos» ya no existe: la presión de diseño de la OP se busca sola en RN
+// (/api/bursting/diseno, ver rn.js) y solo se muestra.
 
 // Los ÚNICOS registros que esta pantalla puede escribir, cada uno con su máximo. maximo: null =
 // falta definirlo y ese valor no se puede escribir. Los de presión usan el tope de la pantalla.
@@ -415,6 +417,33 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
 
     app.get('/api/bursting/ensayos', permiso, (req, res) =>
         leyendoHistorial(res, async () => ({ ensayos: await historial.ensayos() })));
+
+    // ---------- PRESIÓN DE DISEÑO DE LA OP (RN, solo se muestra) ----------
+
+    // ?op=número. encontrada: false si la OP no está en RN; esFibra: false si es de acero,
+    // revestido, etc. (sin presión).
+    app.get('/api/bursting/diseno', permiso, async (req, res) => {
+
+        const texto = String(req.query.op || '');
+        if (!/^\d{1,9}$/.test(texto) || Number(texto) === 0) {
+            return res.status(400).json({ error: 'OP inválida.' });
+        }
+
+        const op = Number(texto);
+
+        if (!rn.estaConfigurado()) {
+            return res.status(503).json({ error: 'Falta configurar la conexión a RN.' });
+        }
+
+        try {
+            const datos = await rn.buscarOp(op);
+            res.set('Cache-Control', 'no-store');
+            res.json(datos ? { op, encontrada: true, ...datos } : { op, encontrada: false });
+        } catch (err) {
+            console.error(`Pantalla de Bursting: no se pudo buscar la OP ${op} en RN:`, err.message);
+            res.status(502).json({ error: 'No se pudo consultar RN.' });
+        }
+    });
 
     // ---------- ESCRIBIR EN EL PLC ----------
     let escribiendo = false;
