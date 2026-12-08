@@ -54,11 +54,13 @@ services:
       RN_SQL_DATABASE: ${RN_SQL_DATABASE:-RN}
       RN_SQL_USER: ${RN_SQL_USER:-}
       RN_SQL_PASSWORD: ${RN_SQL_PASSWORD:-}
-      # Pantalla de Bursting: ESCRITURA EN EL PLC HABILITADA. Solo el administrador, con
-      # confirmación y quedando en el Registro de Cambios. Los botones de inicio, paro, modo y tipo
-      # de ensayo siguen bloqueados. Para volver a solo lectura: Portainer -> Stacks ->
-      # curado-fibra -> Environment variables, cargar BURSTING_ESCRITURA=0 y actualizar el stack.
+      # Pantalla de Bursting: ESCRITURA EN EL PLC HABILITADA. Solo el administrador, quedando en
+      # el Registro de Cambios. Para volver a solo lectura: Portainer -> Stacks -> curado-fibra ->
+      # Environment variables, cargar BURSTING_ESCRITURA=0 y actualizar el stack.
       BURSTING_ESCRITURA: ${BURSTING_ESCRITURA:-1}
+      # Botones que mueven la máquina (inicio, paro, modo y tipo de ensayo). Para apagar solo
+      # estos y seguir cambiando valores: BURSTING_COMANDOS=0 en Portainer.
+      BURSTING_COMANDOS: ${BURSTING_COMANDOS:-1}
 
 volumes:
   datos_curado_fibra:

@@ -8,10 +8,10 @@
 // Pantalla del ensayo de Bursting dentro de «Producción». La ven los usuarios con el
 // permiso de devanadoras (y los administradores).
 //
-// LO ÚNICO QUE ESCRIBE son los valores de AJUSTABLES y el tiempo del ensayo PH (TIEMPOS_PH, más
-// abajo), solo el administrador, y solo
-// con la escritura habilitada (variable BURSTING_ESCRITURA=1; apagada si no está). Los botones
-// de comando (inicio, paro, modo, tipo de ensayo) siguen bloqueados y no escriben nada.
+// LO ÚNICO QUE ESCRIBE son los valores de AJUSTABLES, el tiempo del ensayo PH (TIEMPOS_PH) y las
+// órdenes de COMANDOS (inicio, paro, modo, tipo de ensayo), todo solo el administrador. Los valores
+// necesitan BURSTING_ESCRITURA=1 y las órdenes además BURSTING_COMANDOS=1; sin las variables está
+// todo apagado.
 //
 // Lee el mismo PLC que el monitor del ensayo (crearClienteEnsayo, de server.js, con la misma
 // IP y el mismo puerto). Para no cargar al PLC con más conexiones de las necesarias:
@@ -59,11 +59,27 @@ const CONSIGNAS = {
     tiempoEnsayo: 16   // MW156: tiempo actual del ensayo (no se sabe la unidad)
 };
 
-// COMANDOS: direcciones anotadas, SIN USAR (esta pantalla no le escribe nada al PLC).
-//   Inicio de ensayo M102 · Paro de ensayo M117 · Automático/Manual M119 (una sola bobina)
-//   Ensayo Bursting / Ensayo PH: MW0.0 (0 = Bursting, 1 = PH)
 // El botón «Buscar datos» ya no existe: la presión de diseño de la OP se busca sola en RN
 // (/api/bursting/diseno, ver rn.js) y solo se muestra.
+
+// COMANDOS: los botones que mueven la máquina. Solo con BURSTING_COMANDOS=1 además de la escritura.
+//   pulso: como un pulsador, la bobina se pone en 1 y enseguida vuelve a 0. FALTA COMPARARLO con lo
+//          que hace el programa anterior; en reposo M102 y M117 se leen en 0.
+//   bobina: queda en ese valor (M119: 1 = automático).
+//   ph: bit 0 de MW0 (0 = Bursting, 1 = PH). El resto de la palabra se deja como está.
+// sinEnsayo: solo sin un ensayo en curso. urgente: no espera a otro cambio que esté en marcha.
+const COMANDOS = {
+    inicio:     { nombre: 'Inicio de ensayo', pulso: 102, sinEnsayo: true },
+    paro:       { nombre: 'Paro de ensayo',   pulso: 117, urgente: true },
+    automatico: { nombre: 'Modo automático',  bobina: 119, valor: true,  sinEnsayo: true },
+    manual:     { nombre: 'Modo manual',      bobina: 119, valor: false, sinEnsayo: true },
+    bursting:   { nombre: 'Ensayo Bursting',  ph: false, sinEnsayo: true },
+    ph:         { nombre: 'Ensayo PH',        ph: true,  sinEnsayo: true }
+};
+const PULSO_MS = 500;             // cuánto queda en 1 un pulsador
+const ESPERA_SOLTAR_MS = 1000;    // entre intentos de volverlo a 0
+const PLAZO_SOLTAR_MS = 5000;     // pasado esto se avisa (se sigue intentando)
+const PLAZO_EFECTO_MS = 3000;     // cuánto se espera a que el PLC marque que empezó o terminó
 
 // Las RPM de carga y de prueba no están en el PLC en revoluciones sino en otra escala:
 // 10000 = 1500 RPM. Sale de la planta: con 6667 en MW142 y MW144 el programa anterior muestra
@@ -99,7 +115,19 @@ const TIEMPOS_PH = { 2: 1250, 10: 6050 };     // minutos del botón: valor
 // docker-compose.yml.
 const ESCRITURA_HABILITADA = process.env.BURSTING_ESCRITURA === '1';
 
+// Los botones de la máquina tienen su propio interruptor: se pueden apagar sin perder lo demás.
+const COMANDOS_HABILITADOS = ESCRITURA_HABILITADA && process.env.BURSTING_COMANDOS === '1';
+
 const MAXIMOS = Object.fromEntries(Object.entries(AJUSTABLES).map(([campo, a]) => [campo, a.maximo]));
+
+// Por qué este usuario no puede usar los botones de la máquina (null = puede).
+function motivoSinComandos(usuario) {
+    if (!usuario || !usuario.esAdmin) return 'Solo el administrador puede usar los botones de la máquina.';
+    if (!COMANDOS_HABILITADOS) return 'Los botones de la máquina no están habilitados.';
+    return null;
+}
+
+const dormir = ms => new Promise(listo => setTimeout(listo, ms));
 
 // Por qué este usuario no puede fijar valores (null = puede).
 function motivoSinEscritura(usuario) {
@@ -358,10 +386,12 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
         const actual = historiaDe(vivo);
 
         const motivo = motivoSinEscritura(req.usuario);
+        const motivoComandos = motivoSinComandos(req.usuario);
 
         const respuesta = {
             hora: lectura.hora,
             escritura: { permitida: !motivo, motivo, maximos: MAXIMOS },
+            comandos: { permitidos: !motivoComandos, motivo: motivoComandos },
             plc: {
                 conectado: lectura.conectado,
                 error: lectura.conectado ? null : MENSAJE_SIN_PLC
@@ -584,4 +614,171 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
             soloEnPh: true
         });
     }));
+
+    // ---------- BOTONES DE LA MÁQUINA ----------
+
+    // Una conexión para un trabajo corto. Si el PLC se queda a medias, se corta.
+    async function conPlc(trabajo) {
+        const { socket, client } = await crearClienteEnsayo();
+        const plazo = setTimeout(() => socket.destroy(), PLAZO_LECTURA_MS);
+        try {
+            return await trabajo(client);
+        } finally {
+            clearTimeout(plazo);
+            try { socket.destroy(); } catch { /* ya estaba cerrado */ }
+        }
+    }
+
+    const leerBobina = async (client, n) => !!exigir((await client.readCoils(n, 1)).response.body.valuesAsArray[0]);
+
+    // Vuelve a 0 la bobina de un pulsador. No se rinde: una orden que quede puesta es lo peor que
+    // puede pasar acá, así que insiste con conexiones nuevas hasta lograrlo.
+    function soltar(bobina) {
+        return new Promise(listo => {
+            let avisado = false;
+            const intentar = async () => {
+                try {
+                    await conPlc(client => client.writeSingleCoil(bobina, false));
+                    if (avisado) console.log(`Pantalla de Bursting: la orden M${bobina} ya se soltó.`);
+                    listo(true);
+                } catch (err) {
+                    if (!avisado) console.error(`Pantalla de Bursting: la orden M${bobina} quedó sin soltar, se sigue intentando: ${textoDe(err)}`);
+                    avisado = true;
+                    setTimeout(intentar, ESPERA_SOLTAR_MS);
+                }
+            };
+            intentar();
+        });
+    }
+
+    // Después de un inicio o un paro: ¿el PLC marca lo que se pidió? true, false o null (no se pudo ver)
+    async function esperarEnsayo(enCurso) {
+        const limite = Date.now() + PLAZO_EFECTO_MS;
+        let visto = null;
+        do {
+            try {
+                visto = await conPlc(client => leerBobina(client, DIRECCIONES.ensayando)) === enCurso;
+            } catch { /* se vuelve a probar */ }
+            if (visto) return true;
+            await dormir(250);
+        } while (Date.now() < limite);
+        return visto;
+    }
+
+    // Cuántas veces se pidió el paro: un inicio que venía en camino no sale si entre medio hubo uno
+    let paros = 0;
+
+    async function mandar(req, res, clave) {
+
+        if (clave === 'paro') paros++;
+        const parosAlEmpezar = paros;
+
+        const { nombre, pulso, bobina, valor, ph, sinEnsayo, urgente } = COMANDOS[clave];
+        const direccion = pulso ?? bobina;
+        const donde = direccion === undefined ? `MW${DIRECCIONES.tipoEnsayo}.0` : `M${direccion}`;
+        const error = (estado, mensaje) => res.status(estado).json({ error: mensaje });
+
+        if (!urgente) {
+            if (escribiendo) return error(409, 'Hay otro cambio en curso, probá de nuevo en unos segundos.');
+            escribiendo = true;
+        }
+
+        let mandado = false;      // true desde que la orden pudo haber llegado al PLC
+
+        try {
+
+            const frenado = await conPlc(async client => {
+
+                if (sinEnsayo && await leerBobina(client, DIRECCIONES.ensayando)) {
+                    return 'Hay un ensayo en curso: no se mandó nada.';
+                }
+                if (clave === 'inicio' && await leerBobina(client, COMANDOS.paro.pulso)) {
+                    return 'El paro está puesto en el PLC: no se mandó el inicio.';
+                }
+                if (clave === 'inicio' && paros !== parosAlEmpezar) {
+                    return 'Se apretó el paro: no se mandó el inicio.';
+                }
+
+                if (pulso !== undefined) {
+                    mandado = true;
+                    await client.writeSingleCoil(pulso, true);
+                } else if (bobina !== undefined) {
+                    mandado = true;
+                    await client.writeSingleCoil(bobina, valor);
+                    if (await leerBobina(client, bobina) !== valor) throw new Error('el PLC no tomó el cambio');
+                } else {
+                    const leer = async () => exigir((await client.readHoldingRegisters(DIRECCIONES.tipoEnsayo, 1)).response.body.values[0]);
+                    const palabra = await leer();
+                    mandado = true;
+                    await client.writeSingleRegister(DIRECCIONES.tipoEnsayo, ph ? palabra | 1 : palabra & 0xFFFE);
+                    if (bit(await leer(), 0) !== ph) throw new Error('el PLC no tomó el cambio');
+                }
+                return null;
+            });
+
+            if (frenado) return error(409, frenado);
+
+            let aviso = null;
+
+            if (pulso !== undefined) {
+                await dormir(PULSO_MS);
+                const soltada = await Promise.race([soltar(pulso), dormir(PLAZO_SOLTAR_MS).then(() => false)]);
+                mandado = false;      // de soltarla ya se está ocupando
+
+                if (!soltada) {
+                    aviso = `OJO: la orden quedó puesta en el PLC (M${pulso}) y no se pudo soltar. Se sigue intentando: revisalo YA en la máquina.`;
+                } else {
+                    const efecto = await esperarEnsayo(clave === 'inicio');
+                    if (!efecto) {
+                        aviso = clave === 'inicio'
+                            ? 'Se mandó el inicio, pero el PLC no marca un ensayo en curso. Revisá en la máquina.'
+                            : 'Se mandó el paro, pero el PLC sigue marcando un ensayo en curso. Revisá en la máquina; si hace falta, usá la parada de emergencia.';
+                    }
+                }
+            }
+
+            console.log(`Pantalla de Bursting: ${req.usuario.usuario} mandó «${clave}» (${donde})${aviso ? ': ' + aviso : ''}`);
+            registrarLog(req, 'bursting', `Mandó ${nombre} (${donde})`, { aviso });
+
+            if (aviso) return error(502, aviso);
+
+            res.json({ ok: true });
+
+        } catch (err) {
+
+            // Si el PLC contestó que rechaza la orden, no la aplicó. Si no contestó, pudo aplicarla.
+            const rechazada = esRespuestaDeError(err);
+            const enDuda = mandado && !rechazada;
+
+            // Un pulsador que pudo haber quedado en 1 se suelta pase lo que pase
+            if (enDuda && pulso !== undefined) soltar(pulso);
+
+            console.error(`Pantalla de Bursting: no se pudo mandar «${clave}» (${donde}): ${textoDe(err)}`);
+            registrarLog(req, 'bursting', `No se pudo mandar ${nombre} (${donde})` + (enDuda ? ' (sin confirmar si se aplicó)' : ''), {});
+
+            const mensaje = enDuda ? 'No se pudo confirmar la orden. Revisá en la máquina.'
+                : rechazada ? 'El PLC rechazó la orden: no se hizo nada.'
+                : 'No hay comunicación con el PLC: no se mandó nada.';
+
+            error(502, clave === 'paro' ? `${mensaje} Si hace falta, usá la parada de emergencia.` : mensaje);
+
+        } finally {
+
+            ultima = null;          // la próxima consulta vuelve a leer el PLC
+            if (!urgente) escribiendo = false;
+        }
+    }
+
+    app.post('/api/bursting/comando', requiereAdmin, (req, res) => {
+
+        if (!COMANDOS_HABILITADOS) return res.status(403).json({ error: 'Los botones de la máquina no están habilitados.' });
+
+        const { comando } = req.body || {};
+
+        if (typeof comando !== 'string' || !Object.hasOwn(COMANDOS, comando)) {
+            return res.status(400).json({ error: 'Esa orden no existe.' });
+        }
+
+        return mandar(req, res, comando);
+    });
 };

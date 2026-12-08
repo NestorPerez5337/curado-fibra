@@ -205,6 +205,26 @@ const REGLAS = [
     },
 
     {
+        id: 'bursting-orden-puesta',
+        area: 'Ensayo de Bursting',
+        patron: /^Pantalla de Bursting: la orden M(\d+) quedó sin soltar/,
+        explicar: m => ({
+            queSignifica: `Se apretó un botón de la máquina desde la pantalla de Bursting y la señal M${m[1]} quedó puesta en el PLC porque no se pudo volver a apagar. El programa sigue intentando.`,
+            queHacer: 'Ir a la máquina ahora y revisar esa señal en la pantalla del PLC. Si hace falta, usar la parada de emergencia.'
+        })
+    },
+
+    {
+        id: 'bursting-comando-fallo',
+        area: 'Ensayo de Bursting',
+        patron: /^Pantalla de Bursting: no se pudo mandar «(\w+)»/,
+        explicar: m => ({
+            queSignifica: `Se apretó «${m[1]}» desde la pantalla de Bursting y no se pudo mandar o confirmar la orden.`,
+            queHacer: 'Revisar en la máquina en qué estado quedó antes de seguir. El Registro de Cambios dice quién lo intentó.'
+        })
+    },
+
+    {
         id: 'bursting-historial',
         area: 'Ensayo de Bursting',
         patron: /historial de Bursting/,
