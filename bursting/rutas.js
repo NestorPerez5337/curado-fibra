@@ -65,6 +65,15 @@ const CONSIGNAS = {
 // El botón «Buscar datos» ya no existe: la presión de diseño de la OP se busca sola en RN
 // (/api/bursting/diseno, ver rn.js) y solo se muestra.
 
+// Las RPM de carga y de prueba no están en el PLC en revoluciones sino en otra escala:
+// 10000 = 1500 RPM. Sale de la planta: con 6667 en MW142 y MW144 el programa anterior muestra
+// 1000 RPM. La pantalla y sus rutas trabajan siempre en RPM; se convierte al leer y al escribir.
+const ESCALA_RPM = {
+    aPlc: rpm => Math.round(rpm * 10000 / 1500),
+    dePlc: valor => Math.round(valor * 1500 / 10000)
+};
+const RPM_MAXIMAS = 1500;     // el 100 % de la escala
+
 // Los ÚNICOS registros que esta pantalla puede escribir, cada uno con su máximo. maximo: null =
 // falta definirlo y ese valor no se puede escribir. Los de presión usan el tope de la pantalla.
 //
@@ -76,15 +85,18 @@ const AJUSTABLES = {
     cano:        { nombre: 'N.º de caño',     direccion: DIRECCIONES.cano,                                maximo: 32767, sinEnsayo: true },
     sp:         { nombre: 'SP',              direccion: DIRECCIONES.consignas + CONSIGNAS.sp,            maximo: 10000 },
     limiteCarga: { nombre: 'Límite de carga', direccion: DIRECCIONES.consignas + CONSIGNAS.limiteCarga,   maximo: 10000 },
-    rpmCarga:    { nombre: 'RPM de carga',    direccion: DIRECCIONES.consignas + CONSIGNAS.rpmCarga,      maximo: null },
-    rpmPrueba:   { nombre: 'RPM de prueba',   direccion: DIRECCIONES.consignas + CONSIGNAS.rpmPrueba,     maximo: null }
+    rpmCarga:    { nombre: 'RPM de carga',    direccion: DIRECCIONES.consignas + CONSIGNAS.rpmCarga,      maximo: RPM_MAXIMAS, escala: ESCALA_RPM },
+    rpmPrueba:   { nombre: 'RPM de prueba',   direccion: DIRECCIONES.consignas + CONSIGNAS.rpmPrueba,     maximo: RPM_MAXIMAS, escala: ESCALA_RPM }
 };
+
+// El número que se muestra (y se pide) a partir del que está en el PLC
+const dePlc = (campo, valor) => AJUSTABLES[campo]?.escala ? AJUSTABLES[campo].escala.dePlc(valor) : valor;
 
 // Lo que se escribe en MW1 con cada botón de tiempo (solo en ensayo PH). Valores del usuario.
 const TIEMPOS_PH = { 2: 1250, 10: 6050 };     // minutos del botón: valor
 
-// Apagada hasta confirmar en planta que lo que se lee coincide con la pantalla del PLC: si un
-// valor fuera de 32 bits o con decimales, escribirle 16 bits dejaría otro número en el PLC.
+// Apagada si no está la variable (así queda en las PC de desarrollo). En el servidor la enciende
+// docker-compose.yml.
 const ESCRITURA_HABILITADA = process.env.BURSTING_ESCRITURA === '1';
 
 const MAXIMOS = Object.fromEntries(Object.entries(AJUSTABLES).map(([campo, a]) => [campo, a.maximo]));
@@ -243,7 +255,7 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
             await leer('consignas', async () => {
                 const cuantos = Math.max(...Object.values(CONSIGNAS)) + 1;
                 const v = (await client.readHoldingRegisters(DIRECCIONES.consignas, cuantos)).response.body.values;
-                return Object.fromEntries(Object.entries(CONSIGNAS).map(([nombre, i]) => [nombre, exigir(v[i])]));
+                return Object.fromEntries(Object.entries(CONSIGNAS).map(([nombre, i]) => [nombre, dePlc(nombre, exigir(v[i]))]));
             });
 
             await leer('estados', async () => {
@@ -451,9 +463,12 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
     // Escribe un registro y lo vuelve a leer para comprobarlo; todo queda en el Registro de Cambios.
     // soloEnPh: se escribe únicamente si en ese momento el PLC está en ensayo PH.
     // sinEnsayo: se escribe únicamente si en ese momento no hay un ensayo en curso (M12 apagada).
-    async function escribirEnPlc(req, res, { campo, nombre, direccion, valor, soloEnPh, sinEnsayo }) {
+    // escala: si el PLC guarda el valor en otra unidad. valor, antes y despues van en la de la pantalla.
+    async function escribirEnPlc(req, res, { campo, nombre, direccion, valor, soloEnPh, sinEnsayo, escala }) {
 
         const error = (estado, mensaje) => res.status(estado).json({ error: mensaje });
+        const enPlc = escala ? escala.aPlc(valor) : valor;
+        const nota = escala ? ` (${enPlc} en el PLC)` : '';
 
         if (escribiendo) return error(409, 'Hay otro cambio en curso, probá de nuevo en unos segundos.');
 
@@ -472,7 +487,10 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
             plazo = setTimeout(() => socket.destroy(), PLAZO_LECTURA_MS);
 
             const leerRegistro = async d => exigir((await client.readHoldingRegisters(d, 1)).response.body.values[0]);
-            const leerValor = () => leerRegistro(direccion);
+            const leerValor = async () => {
+                const leido = await leerRegistro(direccion);
+                return escala ? escala.dePlc(leido) : leido;
+            };
 
             if (soloEnPh && !bit(await leerRegistro(DIRECCIONES.tipoEnsayo), 0)) {
                 return error(409, 'El PLC no está en ensayo PH: no se cambió nada.');
@@ -486,13 +504,13 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
             antes = await leerValor();
 
             paso = 'escribiendo';
-            await client.writeSingleRegister(direccion, valor);
+            await client.writeSingleRegister(direccion, enPlc);
             paso = 'escrito';
 
             const despues = await leerValor();
 
-            console.log(`Pantalla de Bursting: ${req.usuario.usuario} fijó «${campo}» (dirección ${direccion}): ${antes} -> ${valor}, leído ${despues}`);
-            registrarLog(req, 'bursting', `Fijó ${nombre} (MW${direccion}) en ${valor}`, { antes, pedido: valor, leido: despues });
+            console.log(`Pantalla de Bursting: ${req.usuario.usuario} fijó «${campo}» (dirección ${direccion}): ${antes} -> ${valor}${nota}, leído ${despues}`);
+            registrarLog(req, 'bursting', `Fijó ${nombre} (MW${direccion}) en ${valor}${nota}`, { antes, pedido: valor, leido: despues });
 
             if (despues !== valor) {
                 return error(502, `Se envió ${valor} pero el PLC quedó en ${despues}. Revisalo en la pantalla del PLC.`);
@@ -508,8 +526,8 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
                 : esRespuestaDeError(err) ? 'El PLC rechazó el pedido: no se cambió nada.'
                 : 'No hay comunicación con el PLC: no se cambió nada.';
 
-            console.error(`Pantalla de Bursting: no se pudo fijar «${campo}» (dirección ${direccion}) en ${valor}: ${textoDe(err)}`);
-            registrarLog(req, 'bursting', `No se pudo fijar ${nombre} (MW${direccion}) en ${valor}` + (sinCambio ? '' : ' (sin confirmar si se aplicó)'), { antes, pedido: valor });
+            console.error(`Pantalla de Bursting: no se pudo fijar «${campo}» (dirección ${direccion}) en ${valor}${nota}: ${textoDe(err)}`);
+            registrarLog(req, 'bursting', `No se pudo fijar ${nombre} (MW${direccion}) en ${valor}${nota}` + (sinCambio ? '' : ' (sin confirmar si se aplicó)'), { antes, pedido: valor });
 
             error(502, mensaje);
 
@@ -540,7 +558,7 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
 
         if (typeof campo !== 'string' || !Object.hasOwn(AJUSTABLES, campo)) return invalido('Ese valor no se puede cambiar.');
 
-        const { nombre, direccion, maximo, sinEnsayo } = AJUSTABLES[campo];
+        const { nombre, direccion, maximo, sinEnsayo, escala } = AJUSTABLES[campo];
 
         if (maximo === null) return invalido(`Falta definir el máximo de «${nombre}».`);
 
@@ -549,7 +567,7 @@ module.exports = function montarBursting(app, { requierePermiso, requierePermiso
             return invalido(`«${nombre}» tiene que ser un número entero entre 0 y ${maximo}.`);
         }
 
-        return escribirEnPlc(req, res, { campo, nombre, direccion, valor, sinEnsayo });
+        return escribirEnPlc(req, res, { campo, nombre, direccion, valor, sinEnsayo, escala });
     }));
 
     app.post('/api/bursting/tiempo', ...conEscritura((req, res, invalido) => {
