@@ -54,9 +54,11 @@ services:
       RN_SQL_DATABASE: ${RN_SQL_DATABASE:-RN}
       RN_SQL_USER: ${RN_SQL_USER:-}
       RN_SQL_PASSWORD: ${RN_SQL_PASSWORD:-}
-      # Pantalla de Bursting: en el servidor es de SOLO LECTURA. El interruptor que permite escribir
-      # en el PLC (variable BURSTING_ESCRITURA) a propósito no se pasa al contenedor todavía:
-      # cargarla en Portainer no tiene efecto.
+      # Pantalla de Bursting: ESCRITURA EN EL PLC HABILITADA. Solo el administrador, con
+      # confirmación y quedando en el Registro de Cambios. Los botones de inicio, paro, modo y tipo
+      # de ensayo siguen bloqueados. Para volver a solo lectura: Portainer -> Stacks ->
+      # curado-fibra -> Environment variables, cargar BURSTING_ESCRITURA=0 y actualizar el stack.
+      BURSTING_ESCRITURA: ${BURSTING_ESCRITURA:-1}
 
 volumes:
   datos_curado_fibra:
