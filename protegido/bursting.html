@@ -98,6 +98,9 @@ input.valor::placeholder{color:#5a636f;font-weight:normal}
 .nota-ajuste{margin-top:8px;font-size:12px;line-height:1.35;color:var(--tenue)}
 .nota-ajuste.ok{color:var(--ok)}
 .nota-ajuste.mal{color:var(--error)}
+/* Presión de diseño de la OP, buscada en RN */
+.diseno-rn{margin-top:4px;font-size:12px;line-height:1.35}
+.op-no-encontrada{margin-top:10px;padding:10px 12px;border-radius:8px;background:#2c1318;border:1px solid #6b1f27;color:#ffb3b9;font-size:14px;font-weight:bold}
 
 /* Tiempo del ensayo PH (solo se ve con el ensayo en PH) */
 .tiempo-ph{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 10px}
@@ -206,11 +209,10 @@ button.serie:disabled{cursor:default}
       <div class="nota-ajuste" id="notaOrden" role="status"></div>
       <div class="fila" style="margin-top:12px">
         <span>Valor de PH encontrado</span>
-        <b><span class="sin" title="Todavía no conectado al PLC">—</span></b>
+        <b class="sin" id="vDisenoRn" title="Presión de prueba de diseño de la OP, de RN. Solo se muestra: no va al PLC">—</b>
       </div>
-      <div style="margin-top:10px">
-        <button class="boton" disabled title="Todavía no conectado al PLC">Buscar datos</button>
-      </div>
+      <div class="diseno-rn tenue" id="vDisenoDetalle"></div>
+      <div class="op-no-encontrada" id="opNoEncontrada" role="alert" hidden></div>
     </section>
 
     <section class="tarjeta">
@@ -913,6 +915,7 @@ function cerrarConfirmacion() {
   const anterior = pendiente;
   quitarConfirmacion();
   if (anterior && anterior.tipo === 'ajuste') soltarCampo(campos[anterior.campo]);
+  if (anterior && anterior.campo === 'op') buscarDiseno(opDelCasillero());   // vuelve a la OP del PLC
 }
 
 // Un cambio por vez: si había otro sin confirmar, se descarta y se avisa
@@ -994,6 +997,7 @@ function pedirAjuste(c, irACancelar) {
   c.input.classList.add('pendiente');
   abrirConfirmacion({ tipo: 'ajuste', zona, campo, nombre, valor },
     `¿Cambiar «${nombre}» de ${mostrar(campo, c.actual)} a ${mostrar(campo, valor)}? Se escribe directo en el PLC.`, irACancelar);
+  if (campo === 'op') buscarDiseno(valor);
 }
 
 function pedirTiempo(boton) {
@@ -1100,6 +1104,67 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarConfir
   });
 })();
 
+// ---------- Presión de diseño de la OP (RN) ----------
+// Se busca sola cada vez que cambia la OP del casillero: la que tiene el PLC en MW150 o, mientras
+// espera confirmación, la que se acaba de escribir (así el cartel aparece antes de mandarla al PLC).
+// Solo se muestra: al PLC no se le escribe nada por esto (MW154 lo escribe el HMI).
+const REINTENTO_RN_MS = 30000;
+let disenoDe = null;                // OP buscada o en búsqueda
+let disenoFallo = 0;                // cuándo falló la última búsqueda, para reintentar
+
+function opDelCasillero() {
+  if (pendiente && pendiente.campo === 'op') return pendiente.valor;                // esperando confirmación
+  if (escribiendoCampo === 'op') return Number(campos.op.input.value) || null;     // mandándola al PLC
+  return campos.op.actual;
+}
+
+function pintarDiseno(op, d, problema) {
+  let valor = null;
+  let detalle = problema || '';
+  let cartel = '';
+  if (d && !d.encontrada) cartel = `No se encontró la OP ${op} en RN.`;
+  else if (d) {
+    const producto = [d.diseno, d.nombre].filter(Boolean).join(' · ');
+    if (!d.esFibra) {
+      cartel = `El número ${op} no corresponde a una OP de Fibra.`;
+      detalle = producto;
+    } else {
+      valor = d.psi !== null ? fmt(d.psi) + ' PSI' : d.texto;
+      detalle = valor === null ? [producto, 'Sin presión de diseño cargada en RN.'].filter(Boolean).join(' — ') : producto;
+    }
+  }
+  texto('vDisenoRn', valor);
+  $('vDisenoDetalle').textContent = detalle;
+  $('opNoEncontrada').hidden = !cartel;
+  $('opNoEncontrada').textContent = cartel;
+}
+
+async function buscarDiseno(op) {
+  if (!op) {                        // sin dato del PLC, o OP 0
+    disenoDe = null;
+    pintarDiseno(null, null, '');
+    return;
+  }
+  if (op === disenoDe && !(disenoFallo && Date.now() - disenoFallo > REINTENTO_RN_MS)) return;
+  disenoDe = op;
+  disenoFallo = 0;
+  pintarDiseno(op, null, 'Buscando la OP en RN…');
+  const fallo = mensaje => {
+    if (disenoDe !== op) return;
+    disenoFallo = Date.now();
+    pintarDiseno(op, null, mensaje + ' Se reintenta solo.');
+  };
+  try {
+    const r = await fetch('/api/bursting/diseno?op=' + op, { cache: 'no-store' });
+    if (r.status === 401) { window.location.href = '/'; return; }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return fallo(d.error || 'No se pudo consultar RN.');
+    if (disenoDe === op) pintarDiseno(op, d, '');      // si mientras tanto cambió la OP, no se pinta
+  } catch {
+    fallo('No se pudo consultar RN.');
+  }
+}
+
 // ---------- Consulta al servidor ----------
 
 function pintar(d) {
@@ -1119,6 +1184,7 @@ function pintar(d) {
     aviso(d.plc.error + '. Los valores aparecen apenas responda.');
     ['lzEnsayando', 'lzAutomatico', 'lzAprobado', 'lzRechazado'].forEach(id => luz(id, null));
     ponerValor('op', null); ponerValor('cano', null);
+    buscarDiseno(null);
     pintarPresion(null);
     pintarEquipo(null, null, null, null);
     agregarPunto(hora, null, false, null, null);
@@ -1145,6 +1211,7 @@ function pintar(d) {
 
   ponerValor('op', d.op);
   ponerValor('cano', d.cano);
+  buscarDiseno(opDelCasillero());
   pintarPresion(d.presion);
   pintarEquipo(d.consignas, d.estados, d.automatico, d.tipoEnsayo, d.valvulas);
 
