@@ -109,7 +109,7 @@ input.valor::placeholder{color:#5a636f;font-weight:normal}
 .tiempo-ph .grupo{flex:1;min-width:180px;margin:0}
 .tiempo-ph button:not(:disabled){cursor:pointer;border-color:#2c5f99}
 
-/* Comandos (bloqueados) */
+/* Comandos: botones que mueven la máquina */
 .bloqueo{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding:9px 11px;border-radius:8px;background:#2b2210;border:1px solid #6b4a10;color:#ffd878;font-size:12.5px;line-height:1.35}
 .bloqueo svg{flex:none;width:18px;height:18px}
 .grupo{display:flex;gap:8px;margin-bottom:10px}
@@ -118,6 +118,8 @@ input.valor::placeholder{color:#5a636f;font-weight:normal}
 @media (max-width:520px){.comandos{grid-template-columns:1fr}}
 .grupo button,.acciones button{flex:1;padding:11px 8px;border-radius:8px;border:1px solid #333a44;background:var(--panel2);font-size:13px;font-weight:bold}
 .grupo button.elegido{border-color:#2c5f99;background:#112741;color:#9ccbff}
+.comandos button:not(:disabled),.acciones button:not(:disabled){cursor:pointer}
+.comandos button:not(:disabled):hover,.acciones button:not(:disabled):hover{border-color:var(--acento)}
 .acciones{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .acciones button{padding:15px 8px;font-size:14px}
 .acciones .inicio{background:#123321;border-color:#1f5a33;color:#7ee2a0}
@@ -305,17 +307,17 @@ button.serie:disabled{cursor:default}
     <section class="tarjeta">
       <h2>Comandos</h2>
       <div class="bloqueo">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2z"/><path d="M11 16a1 1 0 1 0 2 0a1 1 0 0 0 -2 0"/><path d="M8 11v-4a4 4 0 1 1 8 0v4"/></svg>
-        <span>Bloqueados: modo, tipo de ensayo, inicio y paro todavía no escriben en el PLC. El ensayo se sigue manejando desde la pantalla del PLC.</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16h-18z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg>
+        <span id="avisoComandos">Consultando si se pueden usar…</span>
       </div>
       <div class="comandos">
         <div class="grupo" aria-label="Modo" title="Resaltado: el modo que informa el PLC (M119)">
-          <button disabled id="bAutomatico">Automático</button>
-          <button disabled id="bManual">Manual</button>
+          <button type="button" disabled id="bAutomatico" data-comando="automatico">Automático</button>
+          <button type="button" disabled id="bManual" data-comando="manual">Manual</button>
         </div>
         <div class="grupo" aria-label="Tipo de ensayo" title="Resaltado: el tipo que informa el PLC (MW0.0)">
-          <button disabled id="bBursting">Ensayo Bursting</button>
-          <button disabled id="bPh">Ensayo PH</button>
+          <button type="button" disabled id="bBursting" data-comando="bursting">Ensayo Bursting</button>
+          <button type="button" disabled id="bPh" data-comando="ph">Ensayo PH</button>
         </div>
       </div>
       <div class="tiempo-ph" id="tiempoPh" hidden>
@@ -328,9 +330,11 @@ button.serie:disabled{cursor:default}
       <div id="zonaConfirmarTiempo"></div>
       <div class="nota-ajuste" id="notaTiempo" role="status" style="margin:0 0 10px"></div>
       <div class="acciones">
-        <button disabled class="inicio">Inicio de ensayo</button>
-        <button disabled class="paro">Paro de ensayo</button>
+        <button type="button" disabled class="inicio" data-comando="inicio" title="M102">Inicio de ensayo</button>
+        <button type="button" disabled class="paro" data-comando="paro" title="M117 · se manda al instante, sin preguntar">Paro de ensayo</button>
       </div>
+      <div id="zonaConfirmarComandos"></div>
+      <div class="nota-ajuste" id="notaComandos" role="status"></div>
     </section>
   </div>
 
@@ -842,10 +846,11 @@ async function cargarEnsayos() {
 // y para los tiempos que el PLC esté en ensayo PH).
 
 let escritura = { permitida: false, motivo: null, maximos: {} };
+let comandos = { permitidos: false, motivo: null };   // botones que mueven la máquina
 let hayPlc = false;
 let hayEnsayo = false;
 let esPH = false;                   // MW0.0 encendido
-let pendiente = null;               // cambio que espera confirmación (tipo: 'ajuste' | 'tiempo')
+let pendiente = null;               // cambio que espera confirmación (tipo: 'ajuste' | 'tiempo' | 'comando')
 let abiertaEn = 0;                  // cuándo apareció la pregunta
 let enviando = false;
 let escribiendoCampo = null;        // campo cuyo valor nuevo se está mandando al PLC
@@ -853,12 +858,21 @@ let resultado = null;               // aviso del último intento: { zona, texto,
 let ensayoParado = false;           // M12 leída y apagada
 
 const botonesTiempo = [...document.querySelectorAll('#tiempoPh button')];
+const botonesComando = [...document.querySelectorAll('[data-comando]')];
 const maximoDe = campo => escritura.maximos[campo] ?? null;
 
 // Identificación del caño: no se cambia con un ensayo en curso (el servidor también lo controla).
 const ORDEN = ['op', 'cano'];
 const zonaDe = campo => ORDEN.includes(campo) ? 'orden' : 'presion';
-const ZONAS_CONFIRMAR = { orden: 'zonaConfirmarOrden', presion: 'zonaConfirmarAjuste', tiempo: 'zonaConfirmarTiempo' };
+const ZONAS_CONFIRMAR = { orden: 'zonaConfirmarOrden', presion: 'zonaConfirmarAjuste', tiempo: 'zonaConfirmarTiempo', comandos: 'zonaConfirmarComandos' };
+// Qué pregunta cada botón de la máquina antes de mandar. El paro no pregunta.
+const PREGUNTAS = {
+  inicio: ['¿Iniciar el ensayo? La máquina empieza a presurizar: verificá que no haya nadie cerca del caño.', 'Sí, iniciar el ensayo'],
+  automatico: ['¿Pasar la máquina a modo automático?', 'Sí, pasar a automático'],
+  manual: ['¿Pasar la máquina a modo manual?', 'Sí, pasar a manual'],
+  bursting: ['¿Cambiar la máquina a ensayo Bursting?', 'Sí, cambiar a Bursting'],
+  ph: ['¿Cambiar la máquina a ensayo PH?', 'Sí, cambiar a PH']
+};
 // La OP y el caño son números de identificación: van sin separador de miles
 const mostrar = (campo, v) => ORDEN.includes(campo) ? String(v) : fmt(v);
 
@@ -900,8 +914,8 @@ function soltarCampo(c) {
   refrescarCampo(c);
 }
 
-function avisarAjuste(zona, texto, clase) {
-  resultado = { zona, texto, clase, hasta: Date.now() + 10000 };
+function avisarAjuste(zona, texto, clase, duraMs = 10000) {
+  resultado = { zona, texto, clase, hasta: Date.now() + duraMs };
   pintarAjustes();
 }
 
@@ -934,6 +948,7 @@ function abrirConfirmacion(cambio, pregunta, irACancelar) {
   abiertaEn = performance.now();
   $(ZONAS_CONFIRMAR[cambio.zona]).appendChild($('confirmar'));
   $('confirmarTexto').textContent = (hayEnsayo ? 'OJO: hay un ensayo en curso. ' : '') + pregunta;
+  $('btnConfirmar').textContent = cambio.boton || 'Sí, escribir en el PLC';
   $('confirmar').classList.add('ver');
   if (irACancelar) $('btnCancelar').focus();    // un Enter de más cancela, no escribe
   pintarAjustes();
@@ -963,10 +978,22 @@ function pintarAjustes() {
   $('tiempoPh').hidden = !esPH;
   botonesTiempo.forEach(b => { b.disabled = !(escritura.permitida && hayPlc && esPH && !enviando); });
 
-  if (pendiente && (!escritura.permitida || !hayPlc || (pendiente.tipo === 'tiempo' && !esPH) || (pendiente.zona === 'orden' && !ensayoParado))) cerrarConfirmacion();
+  // El paro queda disponible aunque no haya lectura o haya otro cambio en marcha
+  botonesComando.forEach(b => {
+    b.disabled = b.dataset.comando === 'paro' ? !comandos.permitidos : !(comandos.permitidos && hayPlc && ensayoParado && !enviando);
+  });
 
-  $('pModo').textContent = escritura.permitida ? 'Puede fijar valores' : 'Solo lectura';
-  $('pModo').title = escritura.permitida ? 'Los valores con borde azul y los tiempos se escriben en el PLC' : 'La pantalla no le escribe nada al PLC';
+  if (pendiente && (!escritura.permitida || !hayPlc || (pendiente.tipo === 'tiempo' && !esPH) || (pendiente.zona === 'orden' && !ensayoParado)
+    || (pendiente.tipo === 'comando' && (!comandos.permitidos || !ensayoParado)))) cerrarConfirmacion();
+
+  $('pModo').textContent = comandos.permitidos ? 'Puede manejar la máquina' : escritura.permitida ? 'Puede fijar valores' : 'Solo lectura';
+  $('pModo').title = comandos.permitidos ? 'Los botones de abajo mandan órdenes a la máquina y los valores con borde azul se escriben en el PLC'
+    : escritura.permitida ? 'Los valores con borde azul y los tiempos se escriben en el PLC' : 'La pantalla no le escribe nada al PLC';
+
+  $('avisoComandos').textContent = comandos.permitidos
+    ? 'Estos botones mandan órdenes a la máquina. El paro de esta pantalla NO reemplaza a la parada de emergencia.'
+    : `${comandos.motivo || ''} El ensayo se maneja desde la pantalla del PLC.`.trim();
+  pintarNota('notaComandos', 'comandos', comandos.permitidos && hayEnsayo ? 'Con un ensayo en curso solo se puede usar el paro.' : '');
 
   const COMO = 'Tocá un valor, escribí el nuevo y apretá Enter. Pide confirmación antes de escribirlo en el PLC.';
   const sinPermiso = escritura.motivo || '';
@@ -1006,9 +1033,51 @@ function pedirTiempo(boton) {
     `¿Fijar el tiempo del ensayo PH en ${minutos} min? Se escribe directo en el PLC.`, true);
 }
 
+// Orden a la máquina. El paro no espera a nada: sale aunque haya otro cambio en marcha.
+async function mandarComando(comando, nombre) {
+  const urgente = comando === 'paro';
+  if (!urgente) enviando = true;
+  avisarAjuste('comandos', `Mandando «${nombre}»…`, '');
+  let mensaje = urgente ? 'No se pudo confirmar el paro. Si hace falta, usá la parada de emergencia.'
+    : 'No se pudo confirmar la orden. Revisá en la máquina.';
+  let ok = false;
+  try {
+    const r = await fetch('/api/bursting/comando', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ comando })
+    });
+    if (r.status === 401) { window.location.href = '/'; return; }
+    const d = await r.json().catch(() => ({}));
+    ok = r.ok;
+    if (ok) {
+      mensaje = comando === 'inicio' ? 'El PLC marca el ensayo en curso.'
+        : comando === 'paro' ? 'Paro mandado: el PLC no marca ningún ensayo en curso.'
+        : `La máquina quedó en «${nombre}».`;
+    } else if (d.error) mensaje = d.error;
+  } catch { /* queda el mensaje de «no se pudo confirmar» */ }
+  if (!urgente) enviando = false;
+  // Un problema con una orden queda a la vista bastante más que un aviso común
+  avisarAjuste('comandos', mensaje, ok ? 'ok' : 'mal', ok ? 10000 : 120000);
+}
+
+function pedirComando(boton) {
+  const comando = boton.dataset.comando;
+  const nombre = boton.textContent.trim();
+  if (comando === 'paro') {
+    cerrarConfirmacion();           // lo que estuviera esperando confirmación se descarta
+    return mandarComando(comando, nombre);
+  }
+  if (boton.classList.contains('elegido')) return;      // la máquina ya está así
+  const [pregunta, si] = PREGUNTAS[comando];
+  abrirConfirmacion({ tipo: 'comando', zona: 'comandos', campo: comando, comando, nombre, boton: si }, pregunta, true);
+}
+
 async function escribirPendiente() {
   if (!pendiente || enviando) return;
   const cambio = pendiente;
+  if (cambio.tipo === 'comando') {
+    quitarConfirmacion();
+    return mandarComando(cambio.comando, cambio.nombre);
+  }
   const esTiempo = cambio.tipo === 'tiempo';
   const c = esTiempo ? null : campos[cambio.campo];
   // El casillero sigue mostrando el valor nuevo hasta que conteste el servidor
@@ -1079,6 +1148,7 @@ Object.values(campos).forEach(c => {
   });
 });
 botonesTiempo.forEach(b => b.addEventListener('click', () => pedirTiempo(b)));
+botonesComando.forEach(b => b.addEventListener('click', () => pedirComando(b)));
 // Por si la pregunta apareció debajo del puntero en medio de un doble clic
 $('btnConfirmar').addEventListener('click', () => { if (performance.now() - abiertaEn >= 400) escribirPendiente(); });
 $('btnCancelar').addEventListener('click', cerrarConfirmacion);
@@ -1171,6 +1241,7 @@ function pintar(d) {
 
   const hora = d.hora / 1000;
   if (d.escritura) escritura = d.escritura;
+  if (d.comandos) comandos = d.comandos;
   hayPlc = d.plc.conectado;
   hayEnsayo = d.ensayando === true;
   ensayoParado = d.plc.conectado && d.ensayando === false;
