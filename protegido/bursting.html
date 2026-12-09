@@ -146,7 +146,10 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .guardado[hidden]{display:none}
 .guardado span{flex:1;min-width:180px;line-height:1.35}
 
-.lienzo{position:relative;height:clamp(340px,50vh,560px)}
+.lienzo{position:relative;height:clamp(340px,50vh,560px);-webkit-user-select:none;user-select:none}
+/* Se arrastra de lado para mover el tiempo; en el celular el gesto vertical sigue desplazando la página */
+#grafico{cursor:grab;touch-action:pan-y}
+#grafico.agarrado{cursor:grabbing}
 .vacio{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--tenue);font-size:15px;text-align:center;padding:20px;pointer-events:none}
 .series{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .serie{display:inline-flex;align-items:center;gap:8px;padding:6px 11px;border-radius:999px;border:1px solid #333a44;background:var(--panel2);font-size:12.5px}
@@ -301,7 +304,7 @@ button.serie:disabled{cursor:default}
         <button type="button" class="serie" data-serie="2" aria-pressed="true" style="--color:#d55181" title="MW340.5"><i></i>Válvula sube</button>
         <button type="button" class="serie" data-serie="3" aria-pressed="true" style="--color:#199e70" title="MW440"><i></i>RPM bomba</button>
       </div>
-      <div class="chica tenue" style="margin-top:10px">Tocá una referencia para ocultar su línea, y de nuevo para mostrarla. Franja blanca: el SP, la presión a la que tiene que llegar el ensayo (su alto no es una tolerancia); la escala llega 500 PSI por encima y crece si la presión pasa ese tope. Zona sombreada: ensayo en curso. Corte en la línea: no hay datos (el PLC no respondió o el programa no estaba andando). Debajo de la presión: RPM de la bomba y válvulas (línea alta = activada), leídas una vez por segundo. Con ◀ ▶, «Ensayos guardados» o «Ir a» se ve lo de los últimos 31 días; cuando empieza un ensayo el gráfico vuelve solo a en vivo. Los ensayos completos están en el Visor de Ensayos.</div>
+      <div class="chica tenue" style="margin-top:10px">Tocá una referencia para ocultar su línea, y de nuevo para mostrarla. Franja blanca: el SP, la presión a la que tiene que llegar el ensayo (su alto no es una tolerancia); la escala llega 500 PSI por encima y crece si la presión pasa ese tope. Zona sombreada: ensayo en curso. Corte en la línea: no hay datos (el PLC no respondió o el programa no estaba andando). Debajo de la presión: RPM de la bomba y válvulas (línea alta = activada), leídas una vez por segundo. Con ◀ ▶, arrastrando el gráfico hacia los lados, «Ensayos guardados» o «Ir a» se ve lo de los últimos 31 días; cuando empieza un ensayo el gráfico vuelve solo a en vivo. Los ensayos completos están en el Visor de Ensayos.</div>
     </section>
 
     <section class="tarjeta">
@@ -361,6 +364,8 @@ const SALTO_SEG = 5;                // más de esto entre dos muestras guardadas
 let destino = null;                 // viendo lo guardado: hora (s) en que termina el tramo; null = en vivo
 let pedido = 0;                     // para descartar respuestas de un tramo que ya no se quiere
 let primera = null;                 // hora (s) de lo más viejo que hay guardado
+let cargado = null;                 // tramo guardado que tiene cargado el gráfico: { desde, hasta } en s; null = lo vivo
+let arrastre = null;                // el gráfico agarrado con el mouse o el dedo (ver «Mover el gráfico arrastrándolo»)
 let ensayos = [];                   // los ensayos del historial, para elegir uno
 let ensayandoAntes = null;
 const RENGLON = { baja: { apagada: 0.2, activa: 0.9 }, sube: { apagada: 1.4, activa: 2.1 } };
@@ -688,7 +693,7 @@ function mostrarEnGrafico(lista, hasta, sp, alDia) {
 
 // El gráfico en vivo. Viendo lo guardado no se toca: lo vivo se sigue juntando para cuando se vuelva.
 function dibujar() {
-  if (destino !== null || pausado) return;
+  if (destino !== null || pausado || (arrastre && arrastre.movio)) return;
   mostrarEnGrafico(puntos, puntos.length ? puntos[puntos.length - 1].x : Date.now() / 1000, spLeido, spAlDia);
   $('vacio').textContent = 'Esperando datos del PLC…';
   $('vacio').style.display = puntos.length ? 'none' : 'flex';
@@ -737,8 +742,10 @@ async function pedirHistorial(consulta, senal) {
   return r.json();
 }
 
-function usarSeries(series) {
+// rango: el tramo guardado que cubren esas series, en segundos { desde, hasta } (lo vivo no lo lleva)
+function usarSeries(series, rango = null) {
   [series.puntos, series.baja, series.sube, series.rpm].forEach((datos, i) => { chart.data.datasets[i].data = datos; });
+  cargado = series === vivo ? null : rango;
 }
 
 function elegirVentana(seg) {
@@ -766,7 +773,7 @@ async function verTramo(hasta) {
     if (numero !== pedido) return;
     primera = d.primera === null ? null : d.primera / 1000;
     const series = seriesDe(d.muestras);
-    usarSeries(series);
+    usarSeries(series, { desde, hasta: fin });
     mostrarEnGrafico(series.puntos, fin, series.sp, true);
     $('guardadoTexto').textContent = `Datos guardados (no es lo que está pasando): ${cuando}`;
     $('vacio').textContent = 'No hay nada guardado en ese horario.';
@@ -775,7 +782,7 @@ async function verTramo(hasta) {
   } catch {
     if (numero !== pedido) return;
     const nada = seriesDe([]);
-    usarSeries(nada);
+    usarSeries(nada, { desde, hasta: fin });
     mostrarEnGrafico(nada.puntos, fin, null, true);
     $('guardadoTexto').textContent = 'No se pudo leer lo guardado. Probá de nuevo.';
     $('vacio').style.display = 'none';
@@ -783,7 +790,9 @@ async function verTramo(hasta) {
 }
 
 function volverEnVivo() {
-  if (destino === null) return;
+  const moviendo = arrastre !== null && arrastre.movio;
+  terminarArrastre();         // un ensayo que empieza mientras se arrastra gana: se vuelve a en vivo
+  if (destino === null && !moviendo) return;
   destino = null;
   pedido++;
   pausado = false;
@@ -1374,6 +1383,95 @@ $('irA').addEventListener('change', e => {
   const seg = new Date(e.target.value).getTime() / 1000;
   if (Number.isFinite(seg)) verTramo(seg + ventanaSeg);     // el tramo que empieza a esa hora
 });
+
+// ---------- Mover el gráfico arrastrándolo ----------
+// Se agarra el gráfico con el mouse (o el dedo) y se lo corre hacia los lados, como con las flechas
+// pero de a poquito: hacia la derecha se ve lo anterior. Mientras se arrastra se mueve la ventana
+// con lo que ya está cargado y se va buscando lo guardado de lo que queda a la vista; al soltar se
+// busca ese tramo y queda como cuando se usan las flechas. Llegando al borde derecho vuelve a en vivo.
+
+const lienzo = $('grafico');
+const UMBRAL_ARRASTRE_PX = 4;       // menos que esto es un clic, no mueve nada
+const finVivo = () => puntos.length ? puntos[puntos.length - 1].x : Date.now() / 1000;
+
+function terminarArrastre() {
+  if (!arrastre) return;
+  const { id } = arrastre;
+  arrastre = null;
+  lienzo.classList.remove('agarrado');
+  chart.options.plugins.tooltip.enabled = true;
+  try { lienzo.releasePointerCapture(id); } catch { /* ya estaba suelto */ }
+}
+
+// La hora en que termina la ventana cuando el puntero está en x: más atrás que lo más viejo guardado
+// no se puede ir, ni más adelante que ahora
+function hastaArrastrado(a, x) {
+  let hasta = a.hasta0 - (x - a.x0) * a.segPorPx;
+  if (primera !== null) hasta = Math.max(hasta, Math.min(primera + ventanaSeg, a.hasta0));
+  return Math.min(hasta, finVivo());
+}
+
+// Si parte de lo que está a la vista no está cargado todavía, se lo busca (de a un pedido por vez)
+async function buscarArrastrando(a) {
+  if (a.buscando) return;
+  const desde = a.hasta - ventanaSeg;
+  const tengo = cargado || (puntos.length ? { desde: puntos[0].x, hasta: finVivo() } : null);
+  if (tengo && desde >= tengo.desde - 1 && a.hasta <= tengo.hasta + 1) return;
+  a.buscando = true;
+  const numero = ++pedido, hasta = a.hasta;
+  try {
+    const d = await pedirHistorial(`desde=${Math.round(desde * 1000)}&hasta=${Math.round(hasta * 1000)}`);
+    if (numero !== pedido || arrastre !== a) return;
+    primera = d.primera === null ? null : d.primera / 1000;
+    usarSeries(seriesDe(d.muestras), { desde, hasta });
+    chart.update('none');
+  } catch {
+    // se vuelve a probar con el próximo movimiento, y al soltar se busca de nuevo
+  } finally {
+    a.buscando = false;
+  }
+}
+
+lienzo.addEventListener('pointerdown', e => {
+  if (arrastre || (e.pointerType === 'mouse' && e.button !== 0) || !chart.chartArea) return;
+  // Los segundos por píxel se fijan al agarrar: el ancho del área varía un poco con las marcas de los
+  // bordes y, si se recalculara en cada movimiento, el gráfico no seguiría al puntero parejo
+  const area = chart.chartArea;
+  arrastre = { id: e.pointerId, x0: e.clientX, hasta0: destino ?? chart.options.scales.x.max, segPorPx: ventanaSeg / (area.right - area.left),
+    movio: false, hasta: null, buscando: false };
+  try { lienzo.setPointerCapture(e.pointerId); } catch { /* sin captura igual anda dentro del gráfico */ }
+});
+
+lienzo.addEventListener('pointermove', e => {
+  const a = arrastre;
+  if (!a || e.pointerId !== a.id) return;
+  if (!a.movio) {
+    if (Math.abs(e.clientX - a.x0) < UMBRAL_ARRASTRE_PX) return;
+    a.movio = true;
+    lienzo.classList.add('agarrado');
+    chart.options.plugins.tooltip.enabled = false;
+  }
+  a.hasta = hastaArrastrado(a, e.clientX);
+  chart.options.scales.x.min = a.hasta - ventanaSeg;
+  chart.options.scales.x.max = a.hasta;
+  chart.update('none');
+  buscarArrastrando(a);
+});
+
+function soltarArrastre(e) {
+  const a = arrastre;
+  if (!a || e.pointerId !== a.id) return;
+  terminarArrastre();
+  if (!a.movio) return;
+  if (a.hasta >= finVivo() - 0.5) {         // en el borde derecho: otra vez en vivo
+    usarSeries(vivo);
+    if (destino !== null) volverEnVivo(); else dibujar();
+  } else {
+    verTramo(a.hasta);
+  }
+}
+lienzo.addEventListener('pointerup', soltarArrastre);
+lienzo.addEventListener('pointercancel', soltarArrastre);
 
 // Un sector sin ninguna línea a la vista se saca, y la presión gana ese lugar.
 // (Peso casi nulo y no cero: con cero, Chart.js le daría todo el alto.)
