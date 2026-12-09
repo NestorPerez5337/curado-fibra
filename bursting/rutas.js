@@ -56,7 +56,7 @@ const CONSIGNAS = {
     limiteCarga: 6,    // MW146
     presionEnsayo: 8,  // MW148
     presionDiseno: 14, // MW154
-    tiempoEnsayo: 16   // MW156: tiempo actual del ensayo (no se sabe la unidad)
+    tiempoEnsayo: 16   // MW156: tiempo actual del ensayo, en el PLC multiplicado por 100 (ver SOLO_MOSTRAR)
 };
 
 // El botón «Buscar datos» ya no existe: la presión de diseño de la OP se busca sola en RN
@@ -109,8 +109,15 @@ const AJUSTABLES = {
     rpmPrueba:   { nombre: 'RPM de prueba',   direccion: DIRECCIONES.consignas + CONSIGNAS.rpmPrueba,     maximo: RPM_MAXIMAS, escala: ESCALA_RPM }
 };
 
+// Valores que solo se muestran y vienen del PLC multiplicados por 100: se dividen y se redondean
+// para que no tengan decimales. El tiempo actual del ensayo (MW156) es el único.
+const SOLO_MOSTRAR = {
+    tiempoEnsayo: valor => Math.round(valor / 100)
+};
+
 // El número que se muestra (y se pide) a partir del que está en el PLC
-const dePlc = (campo, valor) => AJUSTABLES[campo]?.escala ? AJUSTABLES[campo].escala.dePlc(valor) : valor;
+const dePlc = (campo, valor) => SOLO_MOSTRAR[campo] ? SOLO_MOSTRAR[campo](valor)
+    : AJUSTABLES[campo]?.escala ? AJUSTABLES[campo].escala.dePlc(valor) : valor;
 
 // Lo que se escribe en MW1 con cada botón de tiempo (solo en ensayo PH). Valores del usuario.
 const TIEMPOS_PH = { 2: 1250, 10: 6050 };     // minutos del botón: valor
